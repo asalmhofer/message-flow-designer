@@ -5,32 +5,80 @@
     const dialog=document.createElement('dialog');dialog.id='exportDialog';dialog.className='exportDialog';dialog.setAttribute('aria-labelledby','exportTitle');
     dialog.innerHTML=`<header class="exportHead"><div><span class="exportEyebrow">SHARE YOUR FLOW</span><h2 id="exportTitle">Export media</h2></div><button type="button" id="exportClose" aria-label="Close export dialog">${root.MessageFlowIcons.svg('close')}</button></header>
       <div class="exportBody"><section class="exportPreviewSection" aria-label="Export preview"><div class="exportPreviewStage"><canvas id="exportPreview" width="960" height="540" aria-label="Diagram export preview"></canvas><img id="exportResultImage" alt="Exported animation preview" hidden><video id="exportResultVideo" controls playsinline aria-label="Exported video preview" hidden></video></div><div class="exportPreviewControls" id="exportPreviewControls"><button type="button" id="exportPreviewPlay" aria-label="Play export preview">${root.MessageFlowIcons.svg('play')}</button><input id="exportScrub" type="range" min="0" max="1" step="0.01" value="0" aria-label="Preview time"><output id="exportTime">0:00 / 0:00</output></div><p class="exportPreviewNote" id="exportPreviewNote">A clean composition, without editor controls.</p><p class="exportSummary" id="exportSummary"></p></section>
-      <form class="exportSettings" id="exportSettings"><fieldset class="exportFormats"><legend>Format</legend><div role="group" aria-label="Export format">${['video','gif','png','svg'].map(f=>`<button type="button" data-export-format="${f}" aria-pressed="false">${f==='video'?'Video':f.toUpperCase()}</button>`).join('')}</div></fieldset>
-      <label class="exportField">Filename<input id="exportFilename" required maxlength="150" autocomplete="off"></label>
+      <form class="exportSettings" id="exportSettings" novalidate><fieldset class="exportFormats"><legend>Format</legend><div role="group" aria-label="Export format">${['video','gif','png','svg'].map(f=>`<button type="button" data-export-format="${f}" aria-pressed="false">${f==='video'?'Video':f.toUpperCase()}</button>`).join('')}</div></fieldset>
+      <div class="exportField"><label for="exportFilename">Filename</label><input id="exportFilename" required maxlength="150" autocomplete="off">
+        <span class="exportFieldError" id="exportFilenameError" hidden>Enter a filename.</span></div>
       <div class="exportColumns"><label class="exportField">Composition<select id="exportComposition"><option value="diagram">Diagram only</option><option value="presentation">Presentation</option></select></label><label class="exportField">Framing<select id="exportFraming"><option value="fit">Fit diagram</option><option value="viewport">Current view</option></select></label></div>
       <div id="exportStoryOptions" class="exportChecks" hidden><label><input id="exportDetails" type="checkbox" checked>Processing details</label><label><input id="exportImages" type="checkbox" checked>Processing images</label></div>
       <label class="exportField" id="exportSizeField">Size<select id="exportSize"></select></label>
       <label class="exportField" id="exportVideoField">Video format<select id="exportVideoFormat"><option value="">Checking support…</option></select></label>
       <div id="exportAnimationSettings"><div class="exportSectionTitle">Animation</div><label class="exportField">Steps<select id="exportRange"><option value="all">Entire flow</option><option value="range">Selected range</option></select></label><div class="exportColumns" id="exportRangeFields" hidden><label class="exportField">From<select id="exportFrom"></select></label><label class="exportField">Through<select id="exportThrough"></select></label></div>
       <label class="exportField">Speed <output id="exportSpeedValue">50%</output><input id="exportSpeed" type="range" min="1" max="100" value="50" aria-label="Export speed"></label>
-      <div class="exportChecks"><label><input id="exportTokenNames" type="checkbox" checked>Message names beside tokens</label><label class="exportField" id="exportTokenLabelSizeField">Message label size (px)<input id="exportTokenLabelSize" type="number" min="8" max="96" step="1" value="24" required aria-label="Message label size in pixels"></label><label><input id="exportProcessing" type="checkbox">Show processing phase</label><small>When off, processing and its delay are skipped.</small><label><input id="exportInactive" type="checkbox" checked>Show inactive connections</label><label id="exportLoopField"><input id="exportLoop" type="checkbox" checked>Loop GIF</label></div>
+      <div class="exportChecks"><label><input id="exportTokenNames" type="checkbox" checked>Message names beside tokens</label>
+      <div class="exportField" id="exportTokenLabelSizeField"><label for="exportTokenLabelSize">Message label size (px)</label><input id="exportTokenLabelSize" type="number" min="8" max="96" step="1" value="24" required aria-label="Message label size in pixels">
+        <span class="exportFieldError" id="exportTokenLabelSizeError" hidden>Enter a whole number from 8 to 96 px.</span></div>
+      <label><input id="exportProcessing" type="checkbox">Show processing phase</label><small>When off, processing and its delay are skipped.</small><label><input id="exportInactive" type="checkbox" checked>Show inactive connections</label><label id="exportLoopField"><input id="exportLoop" type="checkbox" checked>Loop GIF</label></div>
       <details class="exportAdvanced"><summary>Timing and motion</summary><div class="exportColumns"><label class="exportField">Frame rate<select id="exportFps"><option value="10">10 fps</option><option value="15">15 fps</option><option value="24">24 fps</option><option value="30">30 fps</option></select></label><label class="exportField">Hold final frame<select id="exportHold"><option value="0">None</option><option value="0.5">0.5 seconds</option><option value="1" selected>1 second</option><option value="2">2 seconds</option></select></label></div><label class="exportCheck"><input id="exportReduced" type="checkbox">Reduced motion</label></details></div>
       <p class="exportCapability" id="exportCapability"></p></form></div>
-      <footer class="exportFooter"><div class="exportStatus"><span id="exportStatus" role="status">Ready to export</span><progress id="exportProgress" max="1" value="0" hidden></progress></div><button type="button" id="exportCancel">Close</button><button type="button" id="exportStart" class="primary">Export</button><a id="exportDownload" class="exportDownload" hidden>Download</a></footer>`;
+      <footer class="exportFooter"><div class="exportStatus" role="status"><span id="exportStatus">Ready to export</span><button type="button" id="exportFix" hidden></button><progress id="exportProgress" max="1" value="0" hidden></progress></div><button type="button" id="exportCancel">Close</button><button type="button" id="exportStart" class="primary">Export</button><a id="exportDownload" class="exportDownload" hidden>Download</a></footer>`;
     document.body.appendChild(dialog);
     const $=id=>dialog.querySelector('#'+id);
     let snapshot,format='video',renderer,version=0,drawSequence=0,previewRun=0,previewAbort,job,objectUrl,lastFocus,previewFrame,previewTime=0,previewStarted=0,formats=[],checking=false;
     const animated=()=>format==='video'||format==='gif';
     const extension=()=>format==='video'?$('exportVideoFormat').value||'mp4':format;
     const clock=value=>`${Math.floor(value/60)}:${String(Math.floor(value%60)).padStart(2,'0')}`;
+    const filename=$('exportFilename'),labelSize=$('exportTokenLabelSize');
+    let validLabelSize=labelSize.valueAsNumber;
+
     function options(){
-      const ranged=$('exportRange').value==='range';
       const width=format==='svg'?1280:Number($('exportSize').value);
-      return {format,width,height:Math.round(width*9/16/2)*2,composition:$('exportComposition').value,framing:$('exportFraming').value,
-        details:$('exportDetails').checked,images:$('exportImages').checked,start:ranged?Number($('exportFrom').value):0,end:ranged?Number($('exportThrough').value):Infinity,
-        speed:Number($('exportSpeed').value),processing:$('exportProcessing').checked,tokenNames:$('exportTokenNames').checked,tokenLabelSize:Number($('exportTokenLabelSize').value),inactive:$('exportInactive').checked,
-        fps:Number($('exportFps').value),hold:Number($('exportHold').value),loop:$('exportLoop').checked,reducedMotion:$('exportReduced').checked,videoFormat:$('exportVideoFormat').value};
+      const composition=$('exportComposition').value;
+      const base={format,width,height:Math.round(width*9/16/2)*2,composition,framing:$('exportFraming').value,
+        details:composition==='presentation'&&$('exportDetails').checked,images:composition==='presentation'&&$('exportImages').checked};
+      if(!animated())return base;
+
+      const ranged=$('exportRange').value==='range';
+      return {...base,start:ranged?Number($('exportFrom').value):0,end:ranged?Number($('exportThrough').value):Infinity,
+        speed:Number($('exportSpeed').value),processing:$('exportProcessing').checked,tokenNames:$('exportTokenNames').checked,
+        tokenLabelSize:validLabelSize,inactive:$('exportInactive').checked,fps:Number($('exportFps').value),
+        hold:Number($('exportHold').value),reducedMotion:$('exportReduced').checked,
+        ...(format==='gif'?{loop:$('exportLoop').checked}:{videoFormat:$('exportVideoFormat').value})};
     }
+    function validate(){
+      filename.setCustomValidity(filename.value.trim()?'':$('exportFilenameError').textContent);
+      let first;
+      for(const field of [filename,labelSize]){
+        const error=$(field.id+'Error');
+        const invalid=field.willValidate&&!field.validity.valid;
+        error.hidden=!invalid;
+        if(invalid){
+          first??=field;
+          field.setAttribute('aria-invalid','true');
+          field.setAttribute('aria-describedby',error.id);
+        }else{
+          field.removeAttribute('aria-invalid');
+          field.removeAttribute('aria-describedby');
+        }
+      }
+      // Keep the last valid size in the preview while a new value is being typed.
+      if(labelSize.willValidate&&labelSize.validity.valid)validLabelSize=labelSize.valueAsNumber;
+      const fix=$('exportFix');
+      fix.hidden=!first;
+      $('exportStatus').hidden=!!first;
+      if(first)fix.textContent=first===filename?'Enter a filename':'Fix message label size (8–96 px)';
+      $('exportStart').disabled=!!first||!!job||checking||(format==='video'&&!formats.length)||!snapshot.components.length;
+      if(objectUrl){
+        const link=$('exportDownload');
+        if(first)link.removeAttribute('href');
+        else {link.href=objectUrl;link.download=fileName();}
+      }
+      return first;
+    }
+    function focusError(field){
+      field.focus({preventScroll:true});
+      field.scrollIntoView({block:'center'});
+    }
+
     function stopPreview(){++previewRun;if(previewFrame)cancelAnimationFrame(previewFrame);previewFrame=null;$('exportPreviewPlay').setAttribute('aria-label','Play export preview');$('exportPreviewPlay').innerHTML=root.MessageFlowIcons.svg('play');}
     function clearResult(){
       $('exportResultVideo').pause();$('exportResultVideo').removeAttribute('src');$('exportResultVideo').load();
@@ -45,7 +93,12 @@
       $('exportStoryOptions').hidden=$('exportComposition').value!=='presentation';
       $('exportRangeFields').hidden=$('exportRange').value!=='range';
       $('exportStart').textContent=`Export ${format==='video'?'video':format.toUpperCase()}`;
-      $('exportStart').disabled=!!job||checking||(format==='video'&&!formats.length)||!snapshot.components.length;
+      $('exportSettings').querySelectorAll('input,select').forEach(field=>field.disabled=!!job||!!field.closest('[hidden]'));
+      dialog.querySelectorAll('[data-export-format]').forEach(button=>{
+        const needsFlow=['video','gif'].includes(button.dataset.exportFormat);
+        button.disabled=!!job||(needsFlow&&!snapshot.flows.length);
+      });
+      validate();
       $('exportPreviewPlay').disabled=!!job;$('exportScrub').disabled=!!job;
       $('exportSpeedValue').textContent=$('exportSpeed').value+'%';
     }
@@ -95,14 +148,17 @@
     }
     function fileName(){return ($('exportFilename').value.trim().replace(/[\\/:*?"<>|]/g,'-').replace(/\.(png|svg|gif|mp4|webm)$/i,'')||'Message flow')+'.'+extension();}
     async function start(){
-      if(job||checking||$('exportStart').disabled)return;
-      if(!$('exportSettings').reportValidity())return;
+      if(job||checking||objectUrl)return;
+      const error=validate();
+      if(error){focusError(error);return;}
+      if($('exportStart').disabled)return;
+      const opts=options();
       ++version;stopPreview();previewAbort?.abort();job=new AbortController();const activeJob=job;
-      clearResult();dialog.querySelectorAll('form input,form select,form button').forEach(el=>el.disabled=true);
+      clearResult();
       $('exportProgress').hidden=false;$('exportProgress').value=0;$('exportCancel').textContent='Cancel export';$('exportClose').disabled=true;controls();
       $('exportStatus').textContent='Preparing export…';
       try{
-        const opts=options(),exportRenderer=root.MessageFlowExportRenderer.create(snapshot,opts);
+        const exportRenderer=root.MessageFlowExportRenderer.create(snapshot,opts);
         const blob=await root.MessageFlowExportEncoders.encode(exportRenderer,opts,{signal:activeJob.signal,onProgress:value=>{
           $('exportProgress').value=value;$('exportStatus').textContent=value>=1?'Finishing file…':`Exporting · ${Math.round(value*100)}%`;
         }});
@@ -116,8 +172,7 @@
       }catch(error){$('exportStatus').textContent=activeJob.signal.aborted||error.name==='AbortError'?'Export cancelled. Your diagram is unchanged.':error.message;}
       finally{
         job=null;previewAbort=new AbortController();$('exportProgress').hidden=true;$('exportCancel').textContent='Close';$('exportClose').disabled=false;
-        dialog.querySelectorAll('form input,form select,form button').forEach(el=>el.disabled=false);
-        dialog.querySelectorAll('[data-export-format="video"],[data-export-format="gif"]').forEach(el=>el.disabled=!snapshot.flows.length);controls();
+        controls();
       }
     }
     function close(){
@@ -126,10 +181,14 @@
     }
     $('exportClose').addEventListener('click',close);$('exportCancel').addEventListener('click',close);$('exportStart').addEventListener('click',()=>void start());
     dialog.addEventListener('cancel',event=>{event.preventDefault();close();});dialog.addEventListener('keydown',event=>event.stopPropagation());
+    $('exportFix').addEventListener('click',()=>{
+      const field=validate();
+      if(field)focusError(field);
+    });
     $('exportSettings').addEventListener('submit',event=>{event.preventDefault();void start();});
     dialog.querySelectorAll('[data-export-format]').forEach(button=>button.addEventListener('click',()=>choose(button.dataset.exportFormat)));
     $('exportSettings').addEventListener('input',event=>{
-      if(event.target.id==='exportFilename'){if(objectUrl)$('exportDownload').download=fileName();return;}
+      if(event.target===filename){validate();return;}
       if(event.target.id==='exportFrom' && Number($('exportThrough').value)<Number($('exportFrom').value))$('exportThrough').value=$('exportFrom').value;
       if(event.target.id==='exportThrough' && Number($('exportFrom').value)>Number($('exportThrough').value))$('exportFrom').value=$('exportThrough').value;
       void refresh({probe:format==='video'});
@@ -154,7 +213,7 @@
         $('exportTokenNames').checked=data.settings.showTokenMessageInPresentation!==false;$('exportInactive').checked=data.settings.showInactiveConnectionsInPresentation!==false;
         const groups=root.MessageFlowExportTimeline.groups(data.flows),choices=groups.map((flows,i)=>`<option value="${i}">${esc(flows.map(f=>f.sequenceNumber).join(' + ')+'. '+flows.map(f=>f.messageText).join(' + '))}</option>`).join('');
         $('exportFrom').innerHTML=choices;$('exportThrough').innerHTML=choices;$('exportFrom').value=String(data.selectedIndex);$('exportThrough').value=String(groups.length-1);
-        dialog.querySelectorAll('[data-export-format="video"],[data-export-format="gif"]').forEach(el=>el.disabled=!data.flows.length);
+        labelSize.value=String(validLabelSize);
         dialog.showModal();choose(data.flows.length?'video':'png');$('exportFilename').focus();
       }
     };

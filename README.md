@@ -48,16 +48,62 @@ Individual checks: `npm test`, `npm run lint`, `npm run check:syntax`, and `npm 
 
 ## Editing and recovery
 
+Press **?** in the editor or choose **Edit → Keyboard shortcuts** to search by action or key. Use **Esc** to close the reference.
+
+- **Arrow keys** move the selected components by 1 diagram pixel. Hold **Shift** for 10 pixels. These movements ignore grid snapping at every zoom level. A held key creates one undoable move when released. Press **Esc** while moving to cancel. A selected UML port or interface slides along its current edge.
+- **Ctrl+D** (**Cmd+D** on Mac) or **Edit → Duplicate** copies the selection, its attachments and internal connections. The first copy starts 28 pixels down and right. Move it into place, then press the shortcut again to repeat the spacing. You can also start with **Ctrl/Cmd+drag**. Changing the selection resets the spacing.
+
 - Open **Elements (+)**, then click a named tile and place it on the canvas, or drag the tile onto the canvas. Search or filter by Basic, Components, or Deployment. Star favourites and revisit Recent elements; these preferences stay on this device. A preview shows the position. **Escape** cancels; arrow keys move the preview and **Enter** places it.
 - Click a component to select it, drag to move it, and double-click to rename it. **Ctrl/Cmd+click** adds or removes a component from the selection; **Shift+click** also works. Drag a selected component to move the selection together. **Ctrl/Cmd+drag** copies a component or selected group, including its attachments and internal connections; copying begins only after the pointer moves beyond the click threshold. **Escape** cancels the copy and restores the selection. Hold **Space** to pan.
 - Hover over or select a component to reveal four directional arrows. Drag an arrow onto another component to connect; nearby targets snap into place and highlight before release. Handles keep a comfortable size at every zoom. For precise anchors or click-to-click connections, choose **Connect components**, or focus a component and press **Enter** to reach its ports, then use **Tab** and **Enter**.
 - Drag a connection into empty space to open **Add connected component**, or click a directional arrow to add a neighbour in that direction. Search common/UML elements or use your library favourites and recent choices. Hover or focus a choice to preview its shape and connection, then click or press **Enter** to create both. Enter also confirms the highlighted choice directly from the search field; filtering highlights the first result if the previous choice is no longer visible. **Reverse connection direction** switches between existing → new and new → existing. Placement avoids occupied space, and the view reveals the new component when needed. **Escape**, Cancel, or clicking outside dismisses the draft and restores the view.
 - New connected components inherit the source's font size, weight, alignment, colours, opacity and border settings. The preview shows the inherited appearance. Matching shapes also inherit width and height; different shapes use their usual dimensions. This also applies when reversing the connection direction. A newly connected component's name is ready to type immediately. **Name message** beside the connection lets you label the new flow quickly. One Undo removes the new component and its connection, including its initial component name; Redo restores both. **Escape** during a connection drag cancels it, and dropping outside the drawing area adds nothing.
 - The **Flow** tab selects a message and highlights its endpoints. Every card has an **Edit** pencil and an **eye** toggle. Click Edit or double-click the card to open the step popup. Expand a card for a read-only processing overview and playback/reorder/delete actions. Messages that run together are grouped visually.
-- Drag a step's grip to reorder it: the full card follows the pointer, neighbouring cards move aside, and a card-sized gap shows the destination. The list scrolls near its edges. Drop to commit one undoable move; **Escape** or dropping outside cancels. **Alt+Up/Down** and the expanded Move buttons also reorder. Timing labels preview the new relationships; a first step always runs after previous, and other steps retain their timing setting.
+- Drag a step's grip to reorder it. The full card follows the pointer, neighbouring cards move aside, and a card-sized gap shows the destination. The list scrolls near its edges. Drop to commit one undoable move. **Escape** or dropping outside cancels. **Alt+Up/Down** and the expanded Move buttons also reorder.
+- The first step always starts a group. Other steps keep their timing when moved. After moving the first step down, choose **Edit → Timing → With previous** to run it alongside its new neighbour. If you delete a group’s first message, its remaining messages stay together. Copying components preserves the order and grouping of their internal messages.
 - The **Properties** tab shows the selected element's settings. The top bar provides the diagram name, save status, File menu and Present button. Zoom, Fit, Grid and Snap are in the bottom canvas corner.
 - Labels wrap automatically and avoid nearby components and labels where space permits. Drag a label to position it, or use arrow keys when it is focused (**Shift** moves farther). **Enter** or double-click renames it. **Reset label position** returns it to automatic placement. **Escape** cancels a drag. Custom label offsets are saved in JSON and follow their connection when components move.
 - **View → Focus selected flow** fades unrelated connections and components while you work on a message.
+
+## Arranging several components
+
+Select the reference component first, then **Ctrl/Cmd+click** the others. You can also drag a selection box or press **Ctrl/Cmd+A**. Open **Properties** or the **Align selection** menu on the canvas.
+
+- **Align** lines up the left, right, top or bottom edges. **Centre** puts the components in a column and **Middle** puts them in a row.
+- **Distribute** needs three or more independent components and keeps the two outer components in place. Choose **Gaps** for equal space between edges of different-sized components, or **Centres** for evenly spaced centre points. If the components cannot fit, move the outer components farther apart and try again.
+- **Match size** copies the width, height or both from the first independent component selected. Its outline is stronger and its name and dimensions appear below the buttons. Each component keeps its top-left position and appearance.
+- Drag a side or corner of the dashed selection frame to scale sizes and positions together. A side changes one axis. A corner changes both. **Esc** cancels the drag. Each completed change takes one Undo.
+
+A selected package and its contents count as one layout item. Contents move with the package and scale with the shared frame. Ports and interfaces stay attached to their owners and keep their own size.
+
+### Managing longer flows
+
+The **Flow** tab starts in **Detailed view**. Choose **Compact view** beside the search box to fit more steps while keeping the message, route, visibility and edit controls. Your browser remembers the view. Expand any card to see processing details and more actions.
+
+- Search by message, source, destination or processing action. Search keeps the original step numbers, playback and exports intact. If results omit steps, reordering and between-card insertion are unavailable. **Clear search** restores the full list and its previous collapsed groups.
+- Hover between cards or tab to the **+** button to insert a step. **Add step** starts a flow or appends to it. Review the suggested endpoints and timing in the editor. An insertion inside a simultaneous group defaults to **With previous**. **Esc** discards the draft.
+- **Duplicate step** copies the message, connection, timing, processing, notes and image. In Compact view, expand the card first. A group leader's copy follows the entire group so the original messages still run together. Other copies follow their source step.
+- Click a group heading to collapse or expand it. Drag the heading's grip to move the whole group, even when collapsed. With the grip focused, **Alt+Up/Down** moves it past one neighbouring group or step. Drag a card's own grip to move just that message.
+
+### Smart guides
+
+Move or resize a component or a selection to see temporary violet guides. Solid lines mark matching edges and dashed lines mark matching centres. Matching numbers show equal gaps when you insert a component between two neighbours or extend a row or column. During resizing, **W** and **H** mark matching widths and heights. Measurements use diagram pixels.
+
+**View → Smart guides** is on by default and works independently of **Snap to grid**. Within five screen pixels, alignment takes priority over the grid on that axis. Hold **Alt** (**Option** on Mac) while dragging to bypass both. Release it to resume snapping or press **Esc** to cancel. Arrow keys keep their precise movement. The two settings are saved with the diagram. Guides disappear when you finish the drag and stay out of presentations and exported media.
+
+### Floating toolbar and format painter
+
+Select a component, connection or several components to see quick actions beside the selection. The toolbar moves to stay within the canvas and disappears while dragging, playing or presenting.
+
+- **Components** can be duplicated, connected or recoloured. Choose **Connect from selection**, then click a destination to use the facing ports or click empty space to add a new neighbour. **More actions** includes rename, text colour, stacking order and delete.
+- **Connections** have shortcuts for editing the message, line colour, stroke pattern, width, visibility and delete. Select a hidden connection in the Flow panel to show its toolbar.
+- **Multiple components** share colour controls, alignment, distribution and size matching. Select the size reference first. Distribution needs three independent components.
+
+Click **Format painter** once, then click a target of the same kind. Double-click the painter to keep applying the style until you press **Esc**. You can also paint a connection by clicking its step title in the Flow panel.
+
+Use **Ctrl+Shift+C** and **Ctrl+Shift+V** (**Cmd** on Mac) or choose **Copy formatting** and **Paste formatting** in **More actions**. You can paste a component style onto several selected components at once. Your regular component clipboard stays available.
+
+The painter transfers fill, border and text settings for components, or line and label styling for connections. Each target keeps its shape, size, position, content, routing, visibility and playback settings. Undo reverses one application, including an entire multi-selection paste.
 
 ## Diagram style and UML elements
 
@@ -86,7 +132,11 @@ A card's **eye** button hides only its connection and label while editing; the c
 
 Playback has a brief departure cue, a small traveling token with a restrained path trace, and one arrival pulse. A progress line beneath the receiving component appears during processing. Flow cards and the presentation overview show progress and completion marks; Manual Next retains completed marks as you advance. Very short paths take slightly less time and long paths slightly more, with bounded timing adjustments; simultaneous messages always start and arrive together. Pausing freezes tokens and feedback. Your system's reduced-motion preference replaces travel and pulses with stationary phase cues while keeping playback timing and navigation unchanged.
 
-Select a flow step and choose **Present** to begin there, or use **Play from here** in its expanded row. A compact header shows the current message and route; the playback dock shows the message number and phase. The diagram uses the full width initially. **Details** opens an optional, resizable panel with **Details** (actions, notes and images) and **Flow overview** tabs. The panel remembers its visibility, width and selected tab independently of the editor, and stays in place as messages advance. Messages that run together share a position in the flow overview.
+When simultaneous messages share ports, their animation paths spread apart during travel and meet at the original ports. Message labels stack when they would overlap. The saved connections keep their original shapes. GIF and video exports use the same layout rules.
+
+Select a flow step and choose **Present** to begin there, or use **Play from here** in its expanded row. The header lists distinct message names separated by **|** and shows the source → destination routes underneath. The playback dock shows the message number and phase. The diagram uses the full width initially. **Details** opens an optional, resizable panel with **Details** (actions, notes and images) and **Flow overview** tabs. The panel remembers its visibility, width and selected tab independently of the editor, and stays in place as messages advance. Messages that run together share a position in the flow overview.
+
+While presenting, the diagram is read-only. You can play and navigate the flow, adjust playback settings, pan and zoom, and export media. Editing shortcuts and context menus become available again when you exit. Presentation keeps the editor’s undo and redo history intact.
 
 **Fit** uses the available drawing area, including curved connections and space for animation labels and processing callouts. While Fit is active, opening/resizing the panel, resizing the window or switching **Full screen** refits the diagram. The view stays fixed as playback advances. Use **− / +**, Ctrl/Cmd + mouse wheel or drag the canvas to adjust it manually; these adjustments stay in place until you choose Fit again. Token labels and processing text retain a readable minimum size when zoomed out. **Exit** restores your original editor view and leaves full screen if presentation opened it.
 
@@ -106,6 +156,10 @@ Choose **File → Export media…** for **PNG, SVG, GIF, or Video**. The same di
 
 Choose **Diagram only** or **Presentation**, then **Fit diagram** or **Current view**. Presentation exports include the message heading and can include processing details, notes and embedded images. The preview shows the output without editor controls. Images use a white background and a 16:9 composition; SVG remains scalable.
 
+PNG and SVG use the drawing’s connection visibility. Hiding a step removes its line, arrowhead and label from the diagram. Choosing **None** for the line or setting its opacity to zero keeps the label. Arrowheads follow the line colour and opacity.
+
+Enter a filename. If token names are enabled for GIF or video, use a whole number from 8 to 96 px for the label size. Select the error in the footer to jump to the field. You can switch to PNG or SVG or turn off token names without fixing an unfinished label size.
+
 For animations, export the entire flow or a selected range. Simultaneous messages stay together. Preview with Play or the time slider, and adjust speed, message names beside tokens, processing, and inactive connections. Turning processing off skips that phase and its delay. Exports play continuously even when the editor is in Manual mode; they do not alter the diagram, selection, or viewport.
 
 - **Video** starts at 1080p and 30 fps. MP4 is preferred when supported; WebM is another option. Available formats are checked in your browser. A browser without video encoding support can still export GIF, PNG, and SVG.
@@ -120,7 +174,11 @@ Everything is rendered and encoded locally using bundled libraries: no uploads, 
 
 **Edit step** opens a focused popup for message, source, target, timing, processing action and notes. Routing, step order and processing images live in collapsed advanced sections. **Save changes** commits one undoable edit; **Cancel**, the close button and **Escape** discard the draft. Closing or reloading the page with the popup open keeps the last committed autosave.
 
-The save indicator reports whether autosave succeeded. If the stored diagram is damaged, the app preserves its original data and tries the previous backup. **Download recovery data** keeps the damaged original for recovery. **Resume autosave** stores that original under a separate recovery key before saving the active diagram. If storage is full or unavailable, export JSON to keep a portable copy, then retry saving when storage is available.
+Wait for **Saved on this device** before closing the tab. Tabs that share browser storage use one autosave, including diagram and playback settings. When another tab saves a change, **Autosave paused** appears in the older tab. You can still edit there, but even Ctrl/Cmd+S leaves the shared copy untouched.
+
+Choose **Export my changes** to download the older tab’s current diagram as JSON. Then choose **Reload latest version** to replace that tab’s copy with the shared diagram, clear its undo history and resume saving. Reloading discards any edits you haven’t exported. The app does not merge the two copies.
+
+If the stored diagram is damaged, the app preserves its original data and tries the previous backup. **Download recovery data** keeps the damaged original for recovery. **Resume autosave** stores that original under a separate recovery key before saving the active diagram. If storage is full or unavailable, export JSON to keep a portable copy, then retry saving when storage is available.
 
 See [architecture](docs/ARCHITECTURE.md) and [file formats](docs/JSON_SCHEMA.md) for the active runtime and compatibility boundaries.
 

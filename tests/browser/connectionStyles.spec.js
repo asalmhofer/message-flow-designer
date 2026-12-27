@@ -1,8 +1,6 @@
 import {test, expect} from '@playwright/test';
 import {diagram} from '../fixtures/diagram.js';
-
-const storageKey = 'event-flow-designer-state-v1';
-const saved = page => page.evaluate(key => JSON.parse(localStorage.getItem(key)), storageKey);
+import {saved} from './autosaveHelpers.js';
 
 async function seed(page, {withFlow=true}={}){
   const data = diagram();

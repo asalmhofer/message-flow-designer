@@ -2,9 +2,9 @@ import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {diagram} from '../fixtures/diagram.js';
 import {openExport} from './exportHelpers.js';
+import {savedText as saved} from './autosaveHelpers.js';
 
 const dialog=page=>page.getByRole('dialog',{name:'Export media',exact:true});
-const saved=page=>page.evaluate(()=>localStorage.getItem('event-flow-designer-state-v1'));
 async function seed(page){
   const data=diagram();data.components[0].shape='roundedRectangle';
   data.messageFlows.push({...data.messageFlows[1],id:'finish',sequenceNumber:3,timing:'afterPrevious',messageText:'Finish'});

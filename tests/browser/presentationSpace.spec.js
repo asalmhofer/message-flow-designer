@@ -1,9 +1,9 @@
 import {test,expect} from '@playwright/test';
 import {diagram} from '../fixtures/diagram.js';
+import {saved} from './autosaveHelpers.js';
 
 const view=page=>page.locator('#viewport').getAttribute('transform');
 const zoom=page=>page.locator('#viewport').evaluate(el=>el.transform.baseVal.consolidate().matrix.a);
-const saved=page=>page.evaluate(()=>JSON.parse(localStorage.getItem('event-flow-designer-state-v1')));
 // Animation replaces SVG nodes every frame: query and measure in the same task.
 const screenFontSize=(page,selector)=>page.evaluate(selector=>{const el=document.querySelector(selector);return parseFloat(getComputedStyle(el).fontSize)*el.getScreenCTM().a;},selector);
 async function seed(page,data=diagram()){
@@ -14,8 +14,11 @@ async function seed(page,data=diagram()){
 async function enter(page){await page.getByRole('button',{name:'Start presentation mode',exact:true}).click();}
 async function togglePanel(page){await page.locator('#presentationDetailsBtn').click();}
 async function expectFits(page,selector='.componentGroup,.flowPath'){
-  const viewport=await page.locator('#diagram').boundingBox();
-  const boxes=await page.locator(selector).evaluateAll(nodes=>nodes.map(node=>{const b=node.getBoundingClientRect();return {x:b.x,y:b.y,width:b.width,height:b.height};}));
+  const {viewport,boxes}=await page.evaluate(selector=>({
+    viewport:document.querySelector('#diagram').getBoundingClientRect().toJSON(),
+    boxes:Array.from(document.querySelectorAll(selector),node=>node.getBoundingClientRect().toJSON())
+  }),selector);
+  expect(boxes.length).toBeGreaterThan(0);
   for(const box of boxes){
     expect(box.x).toBeGreaterThanOrEqual(viewport.x-1);expect(box.y).toBeGreaterThanOrEqual(viewport.y-1);
     expect(box.x+box.width).toBeLessThanOrEqual(viewport.x+viewport.width+1);expect(box.y+box.height).toBeLessThanOrEqual(viewport.y+viewport.height+1);
@@ -66,7 +69,7 @@ test('panel tabs, resizing and visibility persist without changing the editor pa
   expect((await page.locator('#sidePanel').boundingBox()).width).toBe(resizedWidth);
   expect((await saved(page)).settings.flowPanelWidth).toBe(editorWidth);
   await page.locator('.timelineMessage').first().click();expect((await saved(page)).settings.presentationPanelOpen).toBe(true);
-  await togglePanel(page);await page.reload();await enter(page);await expect(page.locator('#sidePanel')).toBeHidden();
+  await togglePanel(page);await saved(page);await page.reload();await enter(page);await expect(page.locator('#sidePanel')).toBeHidden();
 });
 
 test('curves, tokens and simultaneous processing callouts stay in view with readable text and a stable camera',async({page})=>{

@@ -1,9 +1,8 @@
 import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {diagram} from '../fixtures/diagram.js';
+import {saved} from './autosaveHelpers.js';
 
-const storageKey = 'event-flow-designer-state-v1';
-const saved = page => page.evaluate(key => JSON.parse(localStorage.getItem(key)),storageKey);
 async function seed(page){
   const data = diagram();
   data.components[0].shape = 'roundedRectangle';

@@ -1,14 +1,7 @@
 /* Pure export timeline: real time never controls encoded frame timestamps. */
 (function(root){
   'use strict';
-  function groups(flows){
-    const result=[];
-    for(const flow of flows){
-      if(flow.timing==='withPrevious' && result.length) result.at(-1).push(flow);
-      else result.push([flow]);
-    }
-    return result;
-  }
+  const {groups}=root.MessageFlowMotion;
   function build(flows,{start=0,end=Infinity,speed=50,processing=false,hold=1}={}){
     const all=groups(flows),first=Math.max(0,Math.min(all.length-1,Number(start)||0));
     const last=Math.max(first,Math.min(all.length-1,Number(end)));

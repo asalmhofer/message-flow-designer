@@ -5,7 +5,15 @@
 .toolbar .documentIdentity input{background:transparent;color:#f5f8fc;border-color:transparent}
 .toolbar .documentIdentity input:hover,.toolbar .documentIdentity input:focus{background:#2e3c51;border-color:#70839e}
 .toolbar #saveStatus{color:#bac8dc}
-.toolbar #saveStatus.error{color:#ffc6bf}
+.toolbar #saveStatus.saveError{color:#ffc6bf}
+.app:has(> .saveConflict:not([hidden])){grid-template-rows:auto auto minmax(0,1fr)}
+.saveConflict:not([hidden]){display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:8px 14px;background:#fffbeb;color:#78350f;border-bottom:1px solid #f4cb76;font-size:13px;line-height:1.45}
+.saveConflict span{flex:1 1 320px}
+@media(max-width:640px){.saveConflict span{flex-basis:100%}}
+.saveConflict button{font-size:12px;border-color:#deb567;color:#713d0c;background:#fff}
+.saveConflict button:hover{background:#fef3c7}
+.saveConflict #exportChangesBtn{background:#85450e;color:#fff;border-color:#85450e}
+.saveConflict #exportChangesBtn:hover{background:#713d0c}
 .toolbar .menuGroup>summary,.toolbar .historyControls button{background:transparent;color:#dbe5f3;border-color:transparent}
 .toolbar .menuGroup>summary:hover,.toolbar .menuGroup[open]>summary,.toolbar .historyControls button:hover{background:var(--chrome-hover);color:#fff}
 .toolbar .historyControls button:disabled{opacity:.4}

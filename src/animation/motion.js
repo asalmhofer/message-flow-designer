@@ -1,6 +1,21 @@
 /* Shared by the direct-open runtime and unit tests. Distances are diagram units. */
 (function(root){
   'use strict';
+  function groups(flows){
+    const result=[];
+    for(const flow of flows){
+      if(flow.timing==='withPrevious' && result.length) result.at(-1).push(flow);
+      else result.push([flow]);
+    }
+    return result;
+  }
+  function summary(flows,componentName){
+    const unique = values => [...new Set(values)].join(' | ');
+    return {
+      name:unique(flows.map(flow => flow.messageText || 'Message')),
+      route:unique(flows.map(flow => componentName(flow.sourceComponentId) + ' → ' + componentName(flow.targetComponentId)))
+    };
+  }
   function transferDuration(baseDuration, lengths){
     const longest = Math.max(0,...lengths.filter(Number.isFinite));
     // Keep ordinary connections at the chosen speed, with bounded adjustments
@@ -14,5 +29,5 @@
     const t = Math.max(0,Math.min(1,(progress - .08) / .92));
     return t < .5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2;
   }
-  root.MessageFlowMotion = Object.freeze({transferDuration,travelProgress});
+  root.MessageFlowMotion = Object.freeze({groups,summary,transferDuration,travelProgress});
 })(globalThis);

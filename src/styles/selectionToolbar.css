@@ -1,0 +1,57 @@
+.selectionToolbar,.selectionPopover{
+  position:absolute;z-index:28;box-sizing:border-box;max-width:calc(100% - 14px);
+  border:1px solid #cdd8e8;background:#fff;color:#34465e;box-shadow:0 5px 16px #13274b17,0 1px 3px #162c5212;
+  border-radius:11px;font-size:12px;user-select:none
+}
+.selectionToolbar{display:flex;align-items:center;gap:2px;padding:4px;width:max-content;overflow-x:auto;scrollbar-width:thin}
+.selectionToolbar button,.selectionPopover:not(:has(.layoutControls)) button{
+  position:relative;display:flex;align-items:center;justify-content:center;height:31px;border:0;border-radius:6px;
+  background:transparent;padding:0;color:inherit
+}
+.selectionToolbar button{width:32px;min-width:24px}
+.selectionToolbar button .uiIcon{width:17px;height:17px;flex-basis:17px}
+.selectionToolbar button:has(.toolSwatch){padding-bottom:5px}
+.selectionToolbar .toolSeparator{height:19px;width:1px;flex:none;margin:0 3px;background:#dfe5ef}
+.toolSwatch{display:block;position:absolute;bottom:3px;left:50%;transform:translateX(-50%);width:17px;height:4px;border-radius:2px;box-shadow:0 0 0 1px #8ca1c157;background:repeating-conic-gradient(#c9d5e5 0 25%,#fff 0 50%) 0 0/5px 5px}
+.toolSwatch:not(.mixed):not(.empty){background-image:none}
+.toolSwatch.mixed{background:linear-gradient(110deg,#4280e3 50%,#e0e8f4 50%)}
+.toolStep{font-size:11px;font-weight:600;white-space:nowrap;margin:0 4px;color:#52637c}
+.selectionToolbar button:hover,.selectionToolbar button[aria-expanded="true"],.selectionPopover:not(:has(.layoutControls)) button:hover:enabled,
+.selectionPopover button[aria-pressed="true"]{color:#1d4ed8;background:#edf4ff}
+.selectionToolbar button[aria-pressed="true"]{color:#fff;background:#2563eb}
+.selectionToolbar .persistent:after{content:'';position:absolute;right:2px;bottom:2px;border-radius:100%;width:6px;height:6px;background:#fff}
+.selectionToolbar button:focus-visible,.selectionPopover button:focus-visible{outline:2px solid #4784e6;outline-offset:-1px}
+.selectionToolbar [data-tool=delete]:hover,.selectionPopover [data-tool=delete]{color:#b42332!important}
+.selectionToolbar [data-tool=delete]:hover,.selectionPopover [data-tool=delete]:hover{background:#fff0f2!important}
+.selectionPopover{z-index:36;width:288px;overflow:auto;overscroll-behavior:contain;padding:13px;box-shadow:0 10px 28px #14244124}
+.selectionPopover[data-section=more]{padding:5px;width:194px}
+.selectionPopover[data-section=more] button{justify-content:flex-start;gap:9px;padding:0 10px;width:100%;font-size:12px}
+.selectionPopover[data-section=more] .uiIcon{width:15px;height:15px;flex-basis:15px}
+.selectionPopover hr{border:0;border-top:1px solid #e4e9f1;margin:4px 5px}
+.selectionPopover h3{margin:0 0 8px;font-size:13px;color:#344156}
+.selectionPopover .strokeChoices,.selectionPopover .strokeWidths{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.selectionPopover .strokeChoices{margin-bottom:13px}
+.selectionPopover[data-section=style] button{box-shadow:inset 0 0 0 1px #dce5f1;font-size:11px}
+.selectionPopover .strokeChoices button{flex-direction:column;gap:7px;min-height:44px}
+.selectionPopover[data-section=style] button[aria-pressed=true]{box-shadow:inset 0 0 0 1px #93b5ee;background:#eef5ff;color:#194da9}
+.canvasWrap[data-painter] #diagram,.canvasWrap[data-painter] #diagram *{cursor:copy!important}
+.canvasWrap[data-painter] :is(.quickConnect,.resizeHandle,.componentPort,.flowEndpointHandle,.flowBendHandle){visibility:hidden}
+.canvasWrap[data-painter=component] .componentGroup:hover .componentShape,.canvasWrap[data-painter=connection] .flowLabelGroup:hover .flowLabelBackground{
+  stroke:#2563eb!important;stroke-width:2.5;stroke-dasharray:4 2;vector-effect:non-scaling-stroke
+}
+.canvasWrap[data-painter=connection] .flowPath:hover{stroke:#2563eb!important;stroke-width:3px!important}
+.canvasWrap[data-painter] .drawingHint{top:auto;bottom:88px;left:50%;transform:translateX(-50%);max-width:calc(100% - 20px);box-shadow:0 4px 16px #13274b17;text-align:center}
+.canvasWrap[data-painter] .toast{bottom:134px}
+@media (max-width:1100px){
+  .canvasWrap[data-painter] .drawingHint{bottom:140px}
+  .canvasWrap[data-painter] .toast{bottom:196px}
+}
+.contextMenu.open{display:block}
+.canvasWrap:has(.elementLibrary:not([hidden]),.contextMenu.open,.menuGroup[open]) :is(.selectionToolbar,.selectionPopover){visibility:hidden}
+.presentation :is(.selectionToolbar,.selectionPopover){display:none}
+@container (max-width:310px){
+  .selectionToolbar{gap:0;padding:3px}
+  .selectionToolbar .toolSeparator{margin:0 1px}
+  .selectionToolbar button{min-width:23px}
+  .selectionToolbar button .uiIcon{width:15px;height:15px;flex-basis:15px}
+}

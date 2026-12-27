@@ -14,6 +14,7 @@ export function migrateProject(projectData){
 
 function migrateLegacyV1(data){
   data = globalThis.MessageFlowDocuments.normalizeDiagram(data);
+  data.messageFlows = globalThis.MessageFlowDocuments.orderedSteps(data.messageFlows);
   const components = (data.components || []).map(createComponent);
   const connectors = (data.messageFlows || data.connectors || []).map(flow => createConnector({
     id: flow.id,

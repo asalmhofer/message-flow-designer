@@ -1,0 +1,86 @@
+/* Flow tools stay in place while the cards scroll. */
+#flowPane{container-type:inline-size}
+.flowTools{padding:12px 12px 10px;display:grid;gap:8px;flex-shrink:0}
+.flowToolRow,.flowViewChoice,.flowSearch,#flowSearchStatus{display:flex;align-items:center;gap:7px;min-width:0}
+.flowSearch{flex:1;background:#fff;border:1px solid #ccd7e5;border-radius:8px;padding:0 9px;color:#687b94;height:34px}
+.flowSearch:focus-within{border-color:#6494e7;box-shadow:0 0 0 2px #2563eb19}
+.flowTools [data-icon]{display:inline-flex}
+.flowTools .uiIcon,.flowFooter .uiIcon{width:15px;height:15px;flex-basis:15px}
+#flowSearch{font-size:12px;color:#23364d;width:100%;min-width:0;outline:none;border:0;background:transparent;padding:0;height:100%}
+#flowSearch::placeholder{color:#748399}
+.flowViewChoice{gap:2px;border-radius:8px;border:1px solid #d1dce9;background:#e4eaf3;padding:2px}
+.flowViewChoice button{width:30px;height:28px;justify-content:center;border:0;padding:0;background:transparent;color:#5a6c85;border-radius:5px}
+.flowViewChoice button:hover{background:#ffffff80}
+.flowViewChoice button[aria-pressed=true]{color:#1d4ed8;background:#fff;box-shadow:0 1px 3px #14244124}
+#flowSearchStatus{justify-content:space-between;font-size:11px;color:#506480;line-height:1.4}
+#clearFlowSearch{color:#1d4ed8;background:transparent;border:0;font-size:11px;font-weight:600;padding:3px}
+#clearFlowSearch:hover{text-decoration:underline}
+.flowFooter{justify-content:space-between;padding:10px 12px}
+.flowFooter button{border-color:#d0dbe8;color:#496079;padding:7px 10px;height:31px}
+#addStepBtn{color:#1d4ed8;font-weight:600}
+.flowPanelBody{display:block;position:relative;overflow-anchor:none}
+.flowEmpty strong{display:block;color:#34465e;font-weight:600;margin-bottom:3px}
+.flowList,.parallelGroup{--step-gap:12px;gap:var(--step-gap)}
+.compactList,.compactList .parallelGroup{--step-gap:9px}
+.flowItem .flowSummary{background:transparent}
+.flowItem .flowSummary:hover{background:#f5f8fc}
+.flowItem .flowSummary .flowTitle .flowName{cursor:pointer}
+.flowItem.hiddenConnector .flowTitle span{opacity:.79}
+.flowItem .flowSummary .expandStep{background:transparent;width:24px;min-width:24px;border:0}
+.flowItem .expandStep:hover,.flowGroupGrip:hover,.flowItem .flowDragHandle:hover:enabled{background:#e8effb;color:#1d4ed8}
+.flowCardActions button[aria-pressed=false]{color:#516780;background:#eff3f8}
+.flowCardActions button{justify-content:center}
+.flowItem .flowCardFooter{padding-left:12px}
+.flowItem .flowTiming{overflow-wrap:anywhere}
+.flowDragHandle:disabled,.flowGroupGrip:disabled{opacity:.35;cursor:not-allowed!important}
+.flowItem .flowDragHandle:focus-visible,.flowGroupGrip:focus-visible{outline-offset:0}
+.compactStep .flowSummary{position:relative;min-height:51px;grid-template-columns:19px minmax(22px,auto) minmax(0,1fr) auto 22px;gap:5px;padding:5px 7px 5px 4px}
+.compactStep .flowSummary .flowTitle .flowRoute{padding-top:0}
+.compactStep .flowCardActions{gap:0}
+.compactStep .flowCardActions button{width:26px;height:28px;padding:4px}
+.compactStep .stepCompletion{position:absolute;left:34px;bottom:1px;height:13px;width:13px;border-radius:50%;background:#edf5eb}
+.compactStep .stepCompletion .uiIcon{width:11px;height:11px;flex-basis:11px}
+.flowItem .stepReadout p:last-child{margin-bottom:0}
+.flowItem .stepDetails .detailActions{flex-wrap:wrap}
+.flowItem .stepDetails .detailActions button{padding:6px;min-width:min-content}
+.parallelGroup{position:relative;border-left:2px solid #8db4f5;flex:0 0 auto;padding-left:9px;margin-left:4px}
+.parallelLabel{display:flex;align-items:center;gap:3px;padding:0;margin-bottom:calc(5px - var(--step-gap));color:#295da7}
+.parallelLabel button{background:transparent;color:inherit;border:0;border-radius:6px;padding:0;height:26px;font-size:11px;font-weight:600}
+.parallelLabel button:hover{background:#dfeafa}
+.parallelLabel .flowGroupGrip{justify-content:center;width:22px;cursor:grab;touch-action:none;color:#5778ac}
+.flowGroupGrip .uiIcon{stroke-width:3}
+.parallelLabel .flowGroupToggle{padding:0 5px;gap:7px;flex:1;min-width:0}
+.flowGroupToggle .uiIcon{width:15px;height:15px;margin-left:auto}
+.groupRange{background:#dae8fd;color:#204e98;border-radius:5px;padding:4px 6px;font-variant-numeric:tabular-nums}
+.parallelGroup.collapsed{border-radius:8px;margin:0;padding:6px 9px 8px 5px;background:#f8fbff;border:1px solid #cadbf5}
+.parallelGroup.collapsed>.flowItem,.parallelGroup.collapsed>.flowInsert{display:none}
+.foldedSummary{padding-left:30px;color:#5d718d;font-size:11px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.foldedSummary.selected{color:#1d4ed8}
+.foldedSummary.playing{color:#965912}
+.flowItem.flowFloatingCard,.parallelGroup.flowFloatingCard{position:fixed;pointer-events:none}
+.parallelGroup.flowFloatingCard{border-radius:10px;padding:8px;margin:0}
+.parallelGroup.flowDropSlot{border-radius:9px}
+.flowInsert{position:relative;flex:0 0 var(--step-gap);min-height:0;margin:calc(-1 * var(--step-gap)) 0;
+  padding:0;border:0;width:100%;background:transparent;justify-content:center;z-index:2;border-radius:0;color:#1d4ed8}
+.flowInsert:hover{background:transparent}
+.flowInsert:before{content:'';position:absolute;left:2px;right:2px;height:1px;background:#7da9ef;opacity:0}
+.flowInsert .uiIcon{position:relative;flex:0 0 21px;width:21px;height:21px;opacity:0;border-radius:50%;padding:2px;
+  background:#fff;border:1px solid #99bafb;box-shadow:0 1px 4px #20396a1a}
+.flowInsert:is(:hover,:focus-visible):before,.flowInsert:is(:hover,:focus-visible) .uiIcon{opacity:1}
+.flowInsert:focus-visible{outline:none}
+@container (max-width:350px){
+  .flowTools{padding:10px 9px 8px}
+  .flowPanelBody{padding-inline:9px}
+  .compactStep .flowSummary{gap:3px;padding-inline:3px;grid-template-columns:19px auto minmax(0,1fr) auto 21px}
+  .compactStep .flowCardActions button{width:23px}
+  .compactStep .flowSummary .expandStep{width:21px;min-width:21px}
+  .parallelGroup{padding-left:6px;margin-left:2px}
+  .flowItem .flowCardFooter{padding:4px 6px 6px 10px}
+  .flowCardActions button{width:26px}
+}
+@media (pointer:coarse){
+  .flowList,.parallelGroup,.compactList .parallelGroup{--step-gap:22px}
+  .flowInsert .uiIcon{opacity:1;width:20px;height:20px}
+  .flowCardActions button{min-width:29px}
+  .compactStep .flowCardActions button{height:36px}
+}

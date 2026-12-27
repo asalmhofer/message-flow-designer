@@ -11,6 +11,12 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
   const MIN_MOVE_DURATION = 550;
   const MAX_MOVE_DURATION = 2600;
   const elements = globalThis.MessageFlowElements;
+  const selectionLayout = globalThis.MessageFlowSelectionLayout;
+  const smartGuides = globalThis.MessageFlowSmartGuides;
+  const layoutControls = globalThis.MessageFlowLayoutControls;
+  const formatting = globalThis.MessageFlowFormatting;
+  const {componentAppearance,connectionAppearance} = formatting;
+  let floatingToolbar=null, copiedFormat=null, painter=null;
   const SHAPES = elements.entries.map(e => e.id);
   let library = null;
   let connectedPicker = null;
@@ -19,8 +25,10 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
   let precisePortsId = null;
   let nameMessageFlowId = null;
   let appearance = null;
-  let flowReorder = null;
+  const panelSteps=globalThis.MessageFlowPanelSteps;
+  let flowPanel=null,flowReorder=null;
   let exportDialog = null;
+  let shortcuts = null;
   const LEGACY_PORT_DEFS = [
     ['top25','Top 25%','top',0.25], ['top50','Top center','top',0.50], ['top75','Top 75%','top',0.75],
     ['right25','Right 25%','right',0.25], ['right50','Right center','right',0.50], ['right75','Right 75%','right',0.75],
@@ -83,6 +91,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     speedDisplay: $('speedDisplay'),
     gridBtn: $('gridBtn'),
     snapBtn: $('snapBtn'),
+    smartGuidesBtn: $('smartGuidesBtn'),
     selectModeBtn: $('selectModeBtn'),
     panModeBtn: $('panModeBtn')
   };
@@ -90,11 +99,16 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
   const documents = globalThis.MessageFlowDocuments;
   const autosave = documents.createAutosaveRepository(() => localStorage, STORAGE_KEY);
   let saveError = '';
+  let pendingSaves = 0;
+  let saveQueue = Promise.resolve();
+  let hasSavedDiagram = false;
   let state = loadInitialState();
   let history = [];
   let historyIndex = -1;
   let clipboard = null;
   let drag = null;
+  let nudge = null;
+  let repeatCopy = null;
   let lastComponentClick = null;
   let placement = null;
   let sidebarTab = 'flow';
@@ -106,10 +120,13 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
   let toastTimer = null;
   let activeAnimationFrame = null;
   const motion = globalThis.MessageFlowMotion;
+  const transferLayout = globalThis.MessageFlowTransferLayout;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const feedback = {kind:null,elapsed:0,duration:0,started:0,frame:null};
   let inlineEditor = null;
   let flowEditorOriginalAll = null;
+  let insertionDraft = null;
+  let orderLocked = false;
   let currentFileName = state.settings.diagramFileName || '';
 
   const animation = {
@@ -120,7 +137,6 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     phaseInspection: false,
     manualWaiting: false,
     completed: new Set(),
-    token: null,
     pathCache: null,
     startTime: 0,
     elapsedBeforePause: 0,
@@ -128,8 +144,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     transferDuration: 0,
     autoTimer: null,
     autoDeadline: 0,
-    autoRemaining: 0,
-    measurePathEl: null
+    autoRemaining: 0
   };
 
 
@@ -160,14 +175,6 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     return Math.round(MAX_MOVE_DURATION - ratio * (MAX_MOVE_DURATION - MIN_MOVE_DURATION));
   }
 
-  function removeMeasurePath(){
-    if(animation.measurePathEl){
-      const nodes = Array.isArray(animation.measurePathEl) ? animation.measurePathEl : [animation.measurePathEl];
-      nodes.forEach(node => { try{ node.remove(); }catch{} });
-      animation.measurePathEl = null;
-    }
-  }
-
   function defaultState(){
     return {
       components: [],
@@ -181,6 +188,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
         defaultConnectionStyle: 'straight',
         showGrid: true,
         snapToGrid: true,
+        smartGuides: true,
         focusSelectedFlow: false,
         activeCanvasMode: 'select',
         zoom: 1,
@@ -212,6 +220,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     const empty = defaultState();
     try{
       const result = autosave.load();
+      hasSavedDiagram = !!result.document;
       if(result.error) saveError = result.recovered ? 'Recovery copy loaded. Autosave paused.' : 'Autosave could not be loaded. Original data preserved.';
       return result.document ? mergeDefaults(result.document) : empty;
     }catch(err){
@@ -223,7 +232,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
   function mergeDefaults(parsed){
     const base = defaultState();
     const components = Array.isArray(parsed.components) ? parsed.components : [];
-    const messageFlows = migrateMessageFlows(Array.isArray(parsed.messageFlows) ? parsed.messageFlows : []);
+    const messageFlows = documents.orderedSteps(parsed.messageFlows || []);
     return {
       components,
       messageFlows,
@@ -232,77 +241,61 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     };
   }
 
-  function migrateMessageFlows(flows){
-    const cloned = flows.map(f => ({ ...f, hiddenInDrawingMode: !!f.hiddenInDrawingMode }));
-    const hasLegacySubSteps = cloned.some(f => /^\d+\.\d+$/.test(String(f.sequenceNumber ?? '').trim()));
-    if(hasLegacySubSteps){
-      cloned.sort((a,b) => compareLegacySequences(a.sequenceNumber,b.sequenceNumber) || String(a.id || '').localeCompare(String(b.id || '')));
-      let previousMajor = null;
-      cloned.forEach((f, i) => {
-        const parsed = parseLegacySequence(f.sequenceNumber);
-        f.timing = (i > 0 && parsed.valid && previousMajor !== null && parsed.major === previousMajor) ? 'withPrevious' : 'afterPrevious';
-        f.sequenceNumber = i + 1;
-        previousMajor = parsed.valid ? parsed.major : null;
-      });
-    }else{
-      cloned.forEach((f, i) => {
-        f.timing = f.timing === 'withPrevious' ? 'withPrevious' : 'afterPrevious';
-        if(!String(f.sequenceNumber ?? '').trim()) f.sequenceNumber = i + 1;
-      });
-    }
-    if(cloned.length) cloned[0].timing = 'afterPrevious';
-    return cloned;
-  }
-
-  function ensureMessageFlowDefaults(flows){
-    flows.forEach((f, i) => {
-      if(f.timing !== 'withPrevious') f.timing = 'afterPrevious';
-      f.hiddenInDrawingMode = !!f.hiddenInDrawingMode;
-      if(!String(f.sequenceNumber ?? '').trim()) f.sequenceNumber = i + 1;
-    });
-    if(flows.length) flows[0].timing = 'afterPrevious';
-    return flows;
-  }
-
-  function parseLegacySequence(value){
-    const raw = String(value ?? '').trim();
-    const match = raw.match(/^(\d+)(?:\.(\d+))?$/);
-    if(match) return { raw, major:Number(match[1]), sub:match[2] ? Number(match[2]) : 0, valid:true };
-    const numeric = Number(raw);
-    return Number.isFinite(numeric) ? { raw, major:numeric, sub:0, valid:true } : { raw, major:Number.MAX_SAFE_INTEGER, sub:Number.MAX_SAFE_INTEGER, valid:false };
-  }
-
-  function compareLegacySequences(a,b){
-    const pa = parseLegacySequence(a), pb = parseLegacySequence(b);
-    if(pa.major !== pb.major) return pa.major - pb.major;
-    if(pa.sub !== pb.sub) return pa.sub - pb.sub;
-    return String(pa.raw).localeCompare(String(pb.raw), undefined, {numeric:true, sensitivity:'base'});
-  }
-
-  function saveLocal(silent=false){
-    if(drag && ['label','move','resize'].includes(drag.type)) return;
-    if(flowEditorOriginalAll) return;
+  async function saveLocal(silent=false, resume=false){
+    if(nudge || (drag && ['label','move','resize'].includes(drag.type))) return;
+    if(flowEditorOriginalAll || autosave.conflicted()) return;
     const copy = snapshot();
-    copy.ui.selectedComponentIds = [];
-    copy.ui.selectedFlowId = null;
+    const persist = () => resume ? autosave.resume(copy) : autosave.save(copy);
+    pendingSaves++;
+    renderSaveStatus();
     try{
-      autosave.save(copy);
+      if(navigator.locks?.request){
+        // Queue only our own edits. A competing tab's write can still be invisible
+        // in this tab's localStorage cache just after its lock is released.
+        const job = saveQueue.then(() => navigator.locks.request(STORAGE_KEY, {ifAvailable:true}, lock => {
+          if(!lock){
+            autosave.checkForConflict(true);
+            return;
+          }
+          persist();
+        }));
+        saveQueue = job.catch(() => {}); // A failed save must not block a later retry.
+        await job;
+        if(autosave.conflicted()) return;
+      }else persist();
       saveError = '';
-      renderSaveStatus();
+      hasSavedDiagram = true;
       if(!silent) showToast('Saved locally');
     }catch(err){
       saveError = err.message;
+      if(!silent && !autosave.conflicted()) showToast('Autosave failed. Export JSON to keep a copy.');
+    }finally{
+      pendingSaves--;
       renderSaveStatus();
-      if(!silent) showToast('Autosave failed. Export JSON to keep a copy.');
+    }
+  }
+
+  function checkSavedDiagram(){
+    try{
+      if(autosave.checkForConflict()) renderSaveStatus();
+    }catch(err){
+      saveError = err.message;
+      renderSaveStatus();
     }
   }
 
   function renderSaveStatus(){
     const status = $('saveStatus');
-    status.textContent = saveError ? 'Autosave needs attention' : 'Saved on this device';
-    status.title = saveError || 'Export JSON for a portable backup.';
-    status.classList.toggle('saveError', !!saveError);
-    $('storageNotice').hidden = !saveError;
+    const conflict = autosave.conflicted();
+    status.setAttribute('aria-busy', String(pendingSaves > 0));
+    if(conflict) status.textContent = 'Autosave paused';
+    else if(saveError) status.textContent = 'Autosave needs attention';
+    else if(pendingSaves) status.textContent = 'Saving…';
+    else status.textContent = hasSavedDiagram ? 'Saved on this device' : 'Autosave ready';
+    status.title = conflict ? 'Another tab changed the saved diagram.' : saveError || 'Export JSON for a portable backup.';
+    status.classList.toggle('saveError', conflict || !!saveError);
+    $('saveConflict').hidden = !conflict;
+    $('storageNotice').hidden = conflict || !saveError;
     $('storageNoticeText').textContent = saveError;
     $('recoveryBtn').hidden = autosave.recoveryText() === null;
     $('retrySaveBtn').textContent = autosave.recoveryText() === null ? 'Retry save' : 'Resume autosave';
@@ -325,6 +318,10 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
   }
 
   function restoreSnapshot(snap){
+    // History clears the selection. Leave the automatic multi-selection
+    // inspector so the flow list is available again after Undo or Redo.
+    if(state.ui.selectedComponentIds.length>1)sidebarTab='flow';
+    repeatCopy = null;
     onFlowDragEnd();
     appearance?.close(true);
     resetConnectionDraft(false);
@@ -370,30 +367,16 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     return { raw, order:Number.MAX_SAFE_INTEGER, valid:false };
   }
 
-  function compareSequences(a,b){
-    const pa = parseSequence(a), pb = parseSequence(b);
-    if(pa.order !== pb.order) return pa.order - pb.order;
-    return String(pa.raw).localeCompare(String(pb.raw), undefined, {numeric:true, sensitivity:'base'});
-  }
-
   function orderedFlows(){
-    ensureMessageFlowDefaults(state.messageFlows);
-    return [...state.messageFlows].sort((a,b) => compareSequences(a.sequenceNumber,b.sequenceNumber) || a.id.localeCompare(b.id));
+    return state.messageFlows.slice();
   }
 
   function animationGroups(){
-    const groups = [];
-    orderedFlows().forEach((flow, i) => {
-      const withPrevious = i > 0 && flow.timing === 'withPrevious' && groups.length;
-      if(withPrevious){
-        groups[groups.length - 1].flows.push(flow);
-        groups[groups.length - 1].label = groups[groups.length - 1].flows.map(f => f.sequenceNumber || '?').join(' + ');
-      }else{
-        groups.push({ key: flow.id, label: String(flow.sequenceNumber || (i + 1)), flows: [flow] });
-      }
-    });
-    return groups;
+    return motion.groups(state.messageFlows).map(flows => ({
+      key:flows[0].id, label:flows.map(flow => flow.sequenceNumber).join(' + '), flows
+    }));
   }
+
   function selectedComponent(){ return state.ui.selectedComponentIds.length === 1 ? findComponent(state.ui.selectedComponentIds[0]) : null; }
   function selectedFlow(){ return state.ui.selectedFlowId ? findFlow(state.ui.selectedFlowId) : null; }
 
@@ -453,10 +436,15 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     $('diagramPalette').value = state.settings.diagramPalette;
     $('diagramPalette').disabled = state.settings.diagramTheme !== 'soft';
     if(state.ui.presentationMode) library?.close();
-    $('selectionTools').hidden = state.ui.selectedComponentIds.length < 2 || !!placement || !!connectSourceId;
+    const tools=$('selectionTools');
+    tools.hidden=state.ui.selectedComponentIds.length<2 || !!placement || !!connectSourceId || state.ui.presentationMode || animation.running;
+    if(tools.hidden)tools.open=false;
+    if(tools.open)renderLayoutMenu();
+
     $('undoBtn').disabled = historyIndex <= 0;
     $('redoBtn').disabled = historyIndex >= history.length - 1;
     $('copyBtn').disabled = !state.ui.selectedComponentIds.length;
+    $('duplicateBtn').disabled = !canEditSelection();
     $('pasteBtn').disabled = !clipboard?.components?.length;
     $('deleteBtn').disabled = !state.ui.selectedComponentIds.length && !state.ui.selectedFlowId;
     if(document.activeElement !== $('diagramName')) $('diagramName').value = (state.settings.diagramFileName || 'Untitled diagram').replace(/\.json$/i, '');
@@ -474,6 +462,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     els.snapBtn.classList.toggle('active', state.settings.snapToGrid);
     els.gridBtn.setAttribute('aria-pressed', String(state.settings.showGrid));
     els.snapBtn.setAttribute('aria-pressed', String(state.settings.snapToGrid));
+    els.smartGuidesBtn.setAttribute('aria-pressed',String(state.settings.smartGuides));
     $('connectBtn').classList.toggle('active', state.settings.activeCanvasMode === 'connect');
     els.zoomDisplay.textContent = `${Math.round(state.settings.zoom * 100)}%`;
     const panelWidth = clamp(Number(state.settings.flowPanelWidth) || 390, 280, 620);
@@ -568,7 +557,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     els.gridRect.setAttribute('y', -10000);
     els.gridRect.setAttribute('width', 20000);
     els.gridRect.setAttribute('height', 20000);
-    els.emptyHint.style.display = state.components.length || placement ? 'none' : 'block';
+    els.emptyHint.style.display = state.ui.presentationMode || state.components.length || placement ? 'none' : 'block';
     els.svg.style.cursor = cursorForMode();
 
     els.connectionsLayer.innerHTML = '';
@@ -585,7 +574,8 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     els.overlayLayer.innerHTML = '';
 
     const flows = orderedFlows();
-    flows.forEach(flow => renderFlow(flow, flows));
+    const paths=animation.running ? playbackPaths(activeFlows()) : null;
+    flows.forEach(flow => renderFlow(flow, flows, paths?.get(flow.id)));
     [...state.components].sort((a,b) => Number(elements.attached(a.shape))-Number(elements.attached(b.shape)) || (a.zIndex||0) - (b.zIndex||0)).forEach(renderComponent);
     renderFlowLabels(flows);
     renderAnimationOverlay();
@@ -596,7 +586,13 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     renderConnectedPreview();
     renderPlacementPreview();
     if(drag?.type === 'selectBox') renderSelectionBox();
+    else if(state.ui.selectedComponentIds.length>1 && !state.ui.presentationMode && !animation.running &&
+      !placement && !connectSourceId && state.settings.activeCanvasMode==='select')renderSelectionFrame();
     renderNameMessageAction();
+    renderSelectionTools();
+    if(drag?.guides?.length && !state.ui.presentationMode && !animation.running){
+      globalThis.MessageFlowGuideOverlay.draw(els.overlayLayer,svgEl,drag.guides,state.settings,state.components,labelPlacements);
+    }
   }
 
   function cursorForMode(){
@@ -612,14 +608,16 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
   function renderComponent(c){
     const flow = selectedFlow();
     const endpoint = !state.ui.presentationMode && flow && [flow.sourceComponentId, flow.targetComponentId].includes(c.id);
-    const g = svgEl('g', { class: classNames('componentGroup', c.shape === 'package' && 'packageComponent', isSelectedComponent(c.id) && 'selected', endpoint && 'flowEndpointSelected', animationSourceIds().has(c.id) && 'activeSource', animationTargetIds().has(c.id) && 'activeTarget', animationProcessingIds().has(c.id) && 'processing'), 'data-id': c.id, tabindex: 0, role:'button', 'aria-label':`Component: ${c.name}` });
+    const interaction = state.ui.presentationMode ? {role:'img'} : {tabindex:0,role:'button'};
+    const g = svgEl('g', { class: classNames('componentGroup', c.shape === 'package' && 'packageComponent', isSelectedComponent(c.id) && 'selected', endpoint && 'flowEndpointSelected', animationSourceIds().has(c.id) && 'activeSource', animationTargetIds().has(c.id) && 'activeTarget', animationProcessingIds().has(c.id) && 'processing'), 'data-id': c.id, ...interaction, 'aria-label':`Component: ${c.name}` });
     if(isSelectedComponent(c.id) && !state.ui.presentationMode) g.appendChild(svgEl('rect',{class:'componentSelectionOutline',x:c.x-5,y:c.y-5,width:c.width+10,height:c.height+10,rx:4,fill:'none',stroke:'#818cf8','stroke-width':1,'pointer-events':'none'}));
     g.appendChild(componentShapeEl(c));
     g.appendChild(componentTextEl(c));
     renderComponentFeedback(g,c);
-    if(canConnect(c) && !elements.attached(c.shape) && !state.ui.presentationMode && !animation.running && !placement && !connectSourceId && state.settings.activeCanvasMode==='select') renderQuickConnect(g,c);
+    if(!(isSelectedComponent(c.id)&&(state.ui.selectedComponentIds.length>1 || drag?.preview)) &&
+      canConnect(c) && !elements.attached(c.shape) && !state.ui.presentationMode && !animation.running && !placement && !connectSourceId && state.settings.activeCanvasMode==='select') renderQuickConnect(g,c);
     if(shouldShowPorts(c.id)) renderPorts(g, c);
-    if(isSelectedComponent(c.id) && !state.ui.presentationMode && !elements.attached(c.shape)) renderResizeHandles(g, c);
+    if(isSelectedComponent(c.id) && state.ui.selectedComponentIds.length===1 && !state.ui.presentationMode && !elements.attached(c.shape)) renderResizeHandles(g,c);
     els.componentsLayer.appendChild(g);
   }
 
@@ -699,10 +697,14 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     }).filter(a=>a.inside || a.distance<=32/state.settings.zoom).sort((a,b)=>Number(b.port)-Number(a.port) || a.distance-b.distance).map(({ownerId,attachment})=>({ownerId,attachment}))[0] || null;
   }
 
-  function remapAttachments(copies,idMap){
+  function remapAttachments(copies,idMap,spacing){
     for(const c of copies){
       if(idMap.has(c.ownerId)) c.ownerId=idMap.get(c.ownerId);
-      else if(c.ownerId){c.attachment.ratio=Math.min(.95,c.attachment.ratio+.12);}
+      else if(c.ownerId){
+        const ratio=c.attachment.ratio;
+        const step=spacing?.get(c.id) || (ratio>.88?-.12:.12);
+        c.attachment.ratio=clamp(ratio+step,0,1);
+      }
       if(idMap.has(c.annotatedElementId)) c.annotatedElementId=idMap.get(c.annotatedElementId);
       else if(c.annotatedElementId && !findComponent(c.annotatedElementId)) delete c.annotatedElementId;
     }
@@ -725,20 +727,6 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
   function textPlacement(c,padding=16){
     const align=c.textAlign || 'center';
     return {anchor:align==='left'?'start':align==='right'?'end':'middle',x:align==='left'?c.x+padding:align==='right'?c.x+c.width-padding:c.x+c.width/2};
-  }
-
-  function componentAppearance(c){
-    const attached=elements.attached(c.shape),isText=c.shape === 'text',isPackage=c.shape==='package';
-    const detailed=c.shape.startsWith('uml') || attached || isPackage || c.stereotype || c.details;
-    // Resolve omitted legacy values so a new shape inherits what the source displays.
-    return {
-      fillColor:c.fillColor || (isText?'transparent':'#ffffff'),fillOpacity:c.fillOpacity ?? (isPackage?.38:1),
-      borderColor:c.borderColor || (isText?'transparent':'#334155'),borderWidth:c.borderWidth ?? (isText?0:2),
-      borderStyle:c.borderStyle || 'solid',borderOpacity:c.borderOpacity ?? 1,
-      textColor:c.textColor || (detailed?'#202b3c':'#0f172a'),textOpacity:c.textOpacity ?? 1,
-      fontSize:c.fontSize ?? (isText?18:isPackage?13:attached?12:14),fontWeight:c.fontWeight ?? (attached?500:600),
-      textAlign:c.textAlign || (isPackage?'left':c.shape==='umlPort'&&c.attachment?.side==='left'?'right':c.shape==='umlPort'&&c.attachment?.side==='right'?'left':'center')
-    };
   }
 
   function elementText(c){
@@ -915,16 +903,34 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     return nearestPortId(c, pt);
   }
 
-  function renderResizeHandles(g, c){
+  function renderSelectionFrame(){
+    const items=drag?.layoutItems || layoutItems();
+    if(!items.length)return;
+    const frame=selectionLayout.bounds(items);
+    const unit=1/state.settings.zoom, padding=10*unit;
+    const outer={x:frame.x-padding,y:frame.y-padding,width:frame.width+padding*2,height:frame.height+padding*2};
+    const group=svgEl('g',{class:'selectionFrame','aria-hidden':'true'});
+    group.appendChild(svgEl('rect',{class:'frameBorder',...outer,rx:3*unit}));
+    renderResizeHandles(group,outer,10*unit);
+    els.overlayLayer.appendChild(group);
+    if(items.length>1){
+      const reference=Array.from(els.componentsLayer.querySelectorAll('.componentGroup.selected')).find(node=>node.dataset.id===items[0].id);
+      reference?.querySelector('.componentSelectionOutline')?.classList.add('sizeAnchor');
+    }
+  }
+
+  function renderResizeHandles(g,c,size=8){
     const positions = {
       nw:[c.x,c.y], n:[c.x+c.width/2,c.y], ne:[c.x+c.width,c.y], e:[c.x+c.width,c.y+c.height/2], se:[c.x+c.width,c.y+c.height], s:[c.x+c.width/2,c.y+c.height], sw:[c.x,c.y+c.height], w:[c.x,c.y+c.height/2]
     };
     for(const [handle, [x,y]] of Object.entries(positions)){
-      g.appendChild(svgEl('rect', { class:'resizeHandle', 'data-id':c.id, 'data-handle':handle, x:x-4, y:y-4, width:8, height:8, rx:2 }));
+      g.appendChild(svgEl('rect',{class:'resizeHandle','data-id':c.id,'data-handle':handle,
+        x:x-size/2,y:y-size/2,width:size,height:size,rx:size/4}));
+
     }
   }
 
-  function renderFlow(flow, allFlows){
+  function renderFlow(flow, allFlows, playbackPath){
     const source = findComponent(flow.sourceComponentId);
     const target = findComponent(flow.targetComponentId);
     if(!source || !target) return;
@@ -932,7 +938,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     const selected = state.ui.selectedFlowId === flow.id;
     const hiddenInDrawingMode = !!flow.hiddenInDrawingMode && !state.ui.presentationMode && !animation.running;
     if(hiddenInDrawingMode) return;
-    const pathData = connectionPath(flow, allFlows);
+    const pathData = playbackPath || connectionPath(flow, allFlows);
     const color=active?'#f59e0b':(flow.style?.color || '#475569'),opacity=flow.style?.lineStyle==='none'?0:(flow.style?.opacity ?? 1);
     const markerId='flow-arrow-'+allFlows.indexOf(flow),marker=svgEl('marker',{id:markerId,viewBox:'0 0 10 10',refX:10,refY:5,markerWidth:5,markerHeight:5,orient:'auto-start-reverse'});
     marker.appendChild(svgEl('path',{d:'M0,0 L10,5 L0,10 z',fill:color,'fill-opacity':opacity}));els.connectionsLayer.appendChild(marker);
@@ -1084,7 +1090,8 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     if(state.ui.presentationMode || !connectSourceId || !connectChosenStyle || connectedDraft) return;
     const source = findComponent(connectSourceId);
     if(!source) return;
-    const sp = portPosition(source, connectSourcePortId || centeredPortIdFromPoint(source, center(source)));
+    if(!connectSourcePortId && !connectPreviewPoint)return;
+    const sp = portPosition(source, connectSourcePortId || nearestPortId(source,connectPreviewPoint));
     const tp = connectPreviewPoint || defaultConnectionPreviewPoint(source, connectSourcePortId);
     let d = draftConnectionPath(connectChosenStyle, sp, tp);
     if(connectTarget){
@@ -1125,7 +1132,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
 
   function renderComponentFeedback(group,component){
     const source = animation.running && animation.phase === 'transfer' && animationSourceIds().has(component.id);
-    const target = activeAnimatedFlows().some(flow => flow.targetComponentId === component.id);
+    const target = activeFlows().some(flow => flow.targetComponentId === component.id);
     const arrival = target && feedback.kind === 'arrived' && feedback.elapsed < feedback.duration;
     if(!reducedMotion.matches && (arrival || (source && animation.transferProgress < .16))){
       const t = arrival ? feedback.elapsed / feedback.duration : animation.transferProgress / .16;
@@ -1219,55 +1226,59 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     return `<span class="stepCompletion" title="Completed" aria-label="Completed" hidden>${icon('check')}</span>`;
   }
 
+  function playbackPaths(flows){
+    const scale=presentationLabelScale();
+    const cache=animation.pathCache;
+    if(cache && cache.scale===scale && cache.group===flows[0]?.id) return cache.paths;
+    const geometry=flows.map(flow=>({id:flow.id,...connectionPath(flow,state.messageFlows)}));
+    const paths=transferLayout.routes(geometry,scale);
+    animation.pathCache={scale,group:flows[0]?.id,paths};
+    return paths;
+  }
+
   function renderAnimationOverlay(){
-    const flows = activeAnimatedFlows();
+    const flows = activeFlows();
     if(!animation.running || !flows.length) return;
-
-    flows.forEach(flow => {
-      const source = findComponent(flow.sourceComponentId), target = findComponent(flow.targetComponentId);
-      if(!source || !target) return;
-
-      const activePathData = connectionPath(flow, orderedFlows());
-      const cachedPath = animationPathCacheFor(flow.id);
-      const activeConnectionD = cachedPath?.d || activePathData.d;
-      // Always draw the current animation connection in the top overlay layer.
-      // This path is independent from the normal flow layer and remains visible
-      // even when inactive connections are hidden in presentation mode.
+    const paths=playbackPaths(flows),scale=presentationLabelScale();
+    const traveling=animation.phase==='transfer';
+    const progress=traveling ? (reducedMotion.matches ? 0 : motion.travelProgress(animation.transferProgress)) : 1;
+    const tokens=[];
+    for(const flow of flows){
+      const path=paths.get(flow.id);
       els.overlayLayer.appendChild(svgEl('path', {
-        class:'activeConnectionOverlay activeConnectionPersistent',
-        d:activeConnectionD,
-        'stroke-opacity':animation.phase === 'transfer' ? .3 : .8,
-        'marker-end':'url(#arrowActive)'
+        class:'activeConnectionOverlay activeConnectionPersistent',d:path.d,
+        'stroke-opacity':traveling ? .3 : .8,'marker-end':'url(#arrowActive)'
       }));
-
-      if(animation.phase === 'transfer' && !reducedMotion.matches){
-        const progress = motion.travelProgress(animation.transferProgress);
-        const tail = Math.min(.22,progress);
+      if(traveling && !reducedMotion.matches){
+        const tail=Math.min(.22,progress);
         els.overlayLayer.appendChild(svgEl('path',{
-          class:'messageTrace',d:activeConnectionD,pathLength:1,
+          class:'messageTrace',d:path.d,pathLength:1,
           'stroke-dasharray':`${tail} ${1-tail}`,'stroke-dashoffset':-(progress-tail)
         }));
       }
-
-      if(animation.phase === 'transfer' || animation.phase === 'arrived'){
-        const point = animation.token?.[flow.id] || cachedPath?.targetPoint || activePathData.targetPoint;
-        const g = svgEl('g', { class:'messageToken' });
-        const scale=presentationLabelScale();
-        g.appendChild(svgEl('circle', { cx:point.x, cy:point.y, r:6*scale, fill:'#d98b16', stroke:'#fff', 'stroke-width':2*scale }));
-        if(!state.ui.presentationMode || state.settings.showTokenMessageInPresentation){
+      if(traveling || animation.phase==='arrived'){
         const {lines,width}=tokenLabel(flow);
-        const label=svgEl('g',{class:'tokenLabel',transform:`translate(${point.x} ${point.y}) scale(${scale})`});
-        label.appendChild(svgEl('rect',{x:-width/2,y:16,width,height:12+lines.length*17,rx:6,fill:'#fff',stroke:'#e5c68e','stroke-width':1}));
-        const text=svgEl('text',{x:0,y:32,'text-anchor':'middle','font-size':12,'font-weight':600,fill:'#92400e'});
+        tokens.push({id:flow.id,point:path.at(progress),rank:path.rank,radius:7*scale,lines,width:width*scale,height:(12+lines.length*17)*scale});
+      }
+    }
+    const showNames=!state.ui.presentationMode || state.settings.showTokenMessageInPresentation;
+    const labels=showNames && tokens.length ? transferLayout.labels(tokens,playbackViewport(),scale) : null;
+    for(const {id,point,lines} of tokens){
+      const g=svgEl('g',{class:'messageToken','data-flow-id':id});
+      g.appendChild(svgEl('circle',{cx:point.x,cy:point.y,r:6*scale,fill:'#d98b16',stroke:'#fff','stroke-width':2*scale}));
+      if(labels){
+        const box=labels.get(id);
+        const label=svgEl('g',{class:'tokenLabel',transform:`translate(${box.x+box.width/2} ${box.y}) scale(${scale})`});
+        label.appendChild(svgEl('rect',{x:-box.width/(2*scale),y:0,width:box.width/scale,height:box.height/scale,rx:6,fill:'#fff',stroke:'#e5c68e','stroke-width':1}));
+        const text=svgEl('text',{x:0,y:16,'text-anchor':'middle','font-size':12,'font-weight':600,fill:'#92400e'});
         lines.forEach((line,index)=>{const span=svgEl('tspan',{x:0,dy:index?17:0});span.textContent=line;text.appendChild(span);});
         label.appendChild(text);g.appendChild(label);
-        }
-        els.overlayLayer.appendChild(g);
       }
-
-    });
+      els.overlayLayer.appendChild(g);
+    }
     if(animation.phase === 'processing' && processingPhaseEnabled()) renderProcessingCallouts(flows);
   }
+
 
   function presentationLabelScale(zoom=state.settings.zoom){return state.ui.presentationMode?Math.max(1,14/(12*zoom)):1;}
 
@@ -1286,12 +1297,16 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     });
   }
 
+  function playbackViewport(){
+    const rect=els.svg.getBoundingClientRect(),z=state.settings.zoom;
+    const bottom=state.ui.presentationMode?12:90;
+    return {x:(12-state.settings.panX)/z,y:(12-state.settings.panY)/z,width:(rect.width-24)/z,height:Math.max(0,rect.height-12-bottom)/z};
+  }
+
   function renderProcessingCallouts(flows){
     const items=processingItems(flows);
-    const rect = els.svg.getBoundingClientRect(), z = state.settings.zoom;
-    const bottom=state.ui.presentationMode?12:90;
-    const viewport = {x:(12-state.settings.panX)/z,y:(12-state.settings.panY)/z,width:(rect.width-24)/z,height:Math.max(0,rect.height-12-bottom)/z};
-    const boxes = globalThis.MessageFlowLabels.layoutCallouts(items,state.components,viewport);
+    const boxes=globalThis.MessageFlowLabels.layoutCallouts(items,state.components,playbackViewport());
+
     for(const item of items) els.overlayLayer.appendChild(processingBubble(item,boxes.get(item.id)));
   }
 
@@ -1423,73 +1438,78 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
 
   function center(c){ return { x:c.x+c.width/2, y:c.y+c.height/2 }; }
 
-  function expandMoveOriginalsForPackages(originals){
-    const originalMap=new Map((originals || []).map(o=>[o.id,o]));
-    const ids=elements.descendants([...originalMap.keys()],state.components,true);
-    return state.components.filter(c=>ids.has(c.id)).map(c=>originalMap.get(c.id) || JSON.parse(JSON.stringify(c)));
+  // A repeated copy of a package may overlap the source. Keep its membership
+  // fixed until the selection changes so the source cannot be swept up again.
+  function selectionMembers(ids=state.ui.selectedComponentIds){
+    if(repeatCopy && ids.length===repeatCopy.ids.size && ids.every(id=>repeatCopy.ids.has(id))){
+      return repeatCopy.ids;
+    }
+    return elements.descendants(ids,state.components,true);
   }
 
-  function flowControlOriginalsForComponentMove(componentOriginals){
-    const movedIds = new Set((componentOriginals || []).map(c => c.id));
-    if(!movedIds.size) return [];
-    return state.messageFlows
-      .filter(flow => validControlPoint(flow.controlPoint) && (movedIds.has(flow.sourceComponentId) || movedIds.has(flow.targetComponentId)))
-      .map(flow => ({ id: flow.id, controlPoint: { x: flow.controlPoint.x, y: flow.controlPoint.y } }));
+  function beginMove(ids,anchorId){
+    return globalThis.MessageFlowSelectionMove.begin(state.components,state.messageFlows,ids,anchorId);
   }
 
-  function renderFlowPanel(force=false){
-    if(flowReorder?.active()) return;
-    const editing = document.activeElement && els.flowList.contains(document.activeElement) && ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName);
-    if(editing && !force) return;
-    const focusedFlowId = document.activeElement?.closest('.flowItem')?.dataset.flowId;
-    const focusedAction = document.activeElement?.dataset.action;
-    const focusedField = document.activeElement?.dataset.edit;
-    const flows = orderedFlows();
-    if(!flows.length){
-      els.flowList.innerHTML = '<div class="flowEmpty">Connect your components to build a flow. Select a component, then drag a connection handle to its destination.</div>';
-      return;
-    }
-    els.flowList.innerHTML = animationGroups().map(group => group.flows.length > 1
-      ? `<div class="parallelGroup" role="group" aria-label="${group.flows.length} simultaneous messages"><div class="parallelLabel">Together · ${group.flows.length} messages</div>${group.flows.map(flowItemHtml).join('')}</div>`
-      : flowItemHtml(group.flows[0])).join('');
-    associateLabels(els.flowList);
-    if(focusedFlowId && focusedAction){
-      const item = Array.from(els.flowList.querySelectorAll('.flowItem')).find(row => row.dataset.flowId === focusedFlowId);
-      Array.from(item?.querySelectorAll('button') || []).find(button => button.dataset.action === focusedAction)?.focus({preventScroll:true});
-    }
-    if(focusedFlowId && focusedField){
-      const item = Array.from(els.flowList.querySelectorAll('.flowItem')).find(row => row.dataset.flowId === focusedFlowId);
-      Array.from(item?.querySelectorAll('[data-edit]') || []).find(input => input.dataset.edit === focusedField)?.focus({preventScroll:true});
-    }
+  function renderFlowPanel(){
+    if(flowReorder?.active())return;
+    const active=activeFlowIds();
+    flowPanel.render({
+      components:state.components,groups:motion.groups(state.messageFlows),active,selected:state.ui.selectedFlowId,
+      canAdd:state.components.some(canConnect),
+      item:(flow,options)=>flowItemHtml(flow,options,active.has(flow.id))
+    });
   }
 
-  function flowItemHtml(flow){
-    const selected=state.ui.selectedFlowId===flow.id,active=activeFlowIds().has(flow.id),expanded=state.ui.expandedFlowId===flow.id;
+  function flowItemHtml(flow,{compact,partial},active){
+    const selected=state.ui.selectedFlowId===flow.id,expanded=state.ui.expandedFlowId===flow.id;
     const route=`${componentName(flow.sourceComponentId)} → ${componentName(flow.targetComponentId)}`,n=escapeHtml(flow.sequenceNumber),hidden=!!flow.hiddenInDrawingMode;
-    return `<div class="flowItem ${selected?'selected':''} ${active?'activeAnim':''} ${hidden?'hiddenConnector':''}" data-flow-id="${flow.id}" data-timing="${flow.timing || 'afterPrevious'}">
-      <div class="flowSummary" data-action="select-flow"><button class="flowDragHandle" data-action="drag-flow" type="button" title="Drag to reorder; Alt + ↑ / ↓ to move" aria-label="Reorder step ${n}">${icon('grip')}</button><span class="seqBadge">${n}</span><div class="flowTitle"><span class="flowName">${escapeHtml(flow.messageText||'Message')}</span><span class="flowRoute" title="${escapeHtml(route)}">${escapeHtml(route)}</span></div><button class="expandStep" data-action="toggle-details" aria-label="Details for step ${n}" aria-expanded="${expanded}" aria-controls="details-${flow.id}" title="Step overview">${icon(expanded?'up':'down')}</button></div>
-      <div class="flowCardFooter"><span class="flowTimingWrap">${stepCompletionHtml()}<span class="flowTiming">${flow.sequenceNumber===1?'First message':flow.timing==='withPrevious'?'Together with previous':'After previous'}${hidden?' · Connection hidden':''}</span></span><div class="flowCardActions"><button type="button" data-action="toggle-connector-visibility" aria-label="${hidden?'Show':'Hide'} connection for step ${n}" aria-pressed="${!hidden}" title="${hidden?'Show':'Hide'} while editing; playback is unchanged">${icon(hidden?'eyeOff':'eye')}</button><button type="button" data-action="edit-flow" aria-label="Edit step ${n}" title="Edit step">${icon('pencil')}</button></div></div>
-      ${expanded?flowDetailsHtml(flow):''}${stepProgressHtml()}</div>`;
+    const timing=flow.sequenceNumber===1?'First message':flow.timing==='withPrevious'?'Together with previous':'After previous';
+    const name=escapeHtml(flow.messageText || 'Message');
+    const actions=`<div class="flowCardActions">
+      <button type="button" data-action="toggle-connector-visibility" aria-label="${hidden?'Show':'Hide'} connection for step ${n}" aria-pressed="${!hidden}" title="${hidden?'Show':'Hide'} while editing, playback is unchanged">${icon(hidden?'eyeOff':'eye')}</button>
+      ${compact?'':`<button type="button" data-action="duplicate-flow" aria-label="Duplicate step ${n}" title="Duplicate step">${icon('copy')}</button>`}
+      <button type="button" data-action="edit-flow" aria-label="Edit step ${n}" title="Edit step">${icon('pencil')}</button>
+    </div>`;
+    return `<div class="flowItem ${compact?'compactStep':''} ${selected?'selected':''} ${active?'activeAnim':''} ${hidden?'hiddenConnector':''}" data-flow-id="${escapeHtml(flow.id)}" data-timing="${flow.timing || 'afterPrevious'}">
+      <div class="flowSummary" data-action="select-flow">
+        <button class="flowDragHandle" data-action="drag-flow" type="button" title="${partial?'Clear search to reorder':'Drag to reorder or use Alt + ↑ / ↓'}" aria-label="Reorder step ${n}" ${partial?'disabled':''}>${icon('grip')}</button>
+        <span class="seqBadge">${n}</span>
+        <div class="flowTitle"><span class="flowName" title="${name}">${name}</span><span class="flowRoute" title="${escapeHtml(route)}">${escapeHtml(route)}</span></div>
+        ${compact?actions+stepCompletionHtml():''}
+        <button class="expandStep" data-action="toggle-details" aria-label="Details for step ${n}" aria-expanded="${expanded}" aria-controls="details-${escapeHtml(flow.id)}" title="Step overview">${icon(expanded?'up':'down')}</button>
+      </div>
+      ${compact?'':`<div class="flowCardFooter"><span class="flowTimingWrap">${stepCompletionHtml()}<span class="flowTiming">${timing}${hidden?' · Connection hidden':''}</span></span>${actions}</div>`}
+      ${expanded?flowDetailsHtml(flow,partial,compact):''}${stepProgressHtml()}</div>`;
   }
 
-  function flowDetailsHtml(flow){
-    const flows=orderedFlows(),first=flows[0]?.id===flow.id,last=flows.at(-1)?.id===flow.id;
-    return `<div class="stepDetails" id="details-${flow.id}"><div class="stepReadout"><strong>Processing action</strong><p>${escapeHtml(flow.actionText||'No processing action')}</p>${flow.notes?`<strong>Notes</strong><p>${escapeHtml(flow.notes)}</p>`:''}</div>${flow.processingImageDataUrl?`<img class="stepImage" src="${escapeHtml(flow.processingImageDataUrl)}" alt="Processing image for ${escapeHtml(flow.messageText)}">`:''}<div class="moveStepActions"><button data-action="move-up" ${first?'disabled':''}>${icon('up')}Move up</button><button data-action="move-down" ${last?'disabled':''}>${icon('down')}Move down</button></div><div class="detailActions"><button data-action="start-here">${icon('play')}Play from here</button><button data-action="reset-label" ${flow.labelOffset?'':'disabled'}>${icon('reset')}Reset label position</button><button data-action="delete-flow" class="danger">${icon('trash')}Delete step</button></div></div>`;
+  function flowDetailsHtml(flow,partial,compact){
+    const first=state.messageFlows[0]?.id===flow.id,last=state.messageFlows.at(-1)?.id===flow.id;
+    return `<div class="stepDetails" id="details-${escapeHtml(flow.id)}">
+      <div class="stepReadout"><strong>Processing action</strong><p>${escapeHtml(flow.actionText||'No processing action')}</p>${flow.notes?`<strong>Notes</strong><p>${escapeHtml(flow.notes)}</p>`:''}</div>
+      ${flow.processingImageDataUrl?`<img class="stepImage" src="${escapeHtml(flow.processingImageDataUrl)}" alt="Processing image for ${escapeHtml(flow.messageText)}">`:''}
+      <div class="moveStepActions"><button data-action="move-up" ${first||partial?'disabled':''}>${icon('up')}Move up</button><button data-action="move-down" ${last||partial?'disabled':''}>${icon('down')}Move down</button></div>
+      <div class="detailActions">
+        ${compact?`<button data-action="duplicate-flow" aria-label="Duplicate step ${flow.sequenceNumber}">${icon('copy')}Duplicate step</button>`:''}
+        <button data-action="start-here">${icon('play')}Play from here</button>
+        <button data-action="reset-label" ${flow.labelOffset?'':'disabled'}>${icon('reset')}Reset label position</button>
+        <button data-action="delete-flow" class="danger">${icon('trash')}Delete step</button>
+      </div></div>`;
   }
 
   function flowEditorHtml(flow){
     const first=orderedFlows()[0]?.id===flow.id;
-    return `<div data-flow-id="${flow.id}" class="flowEditorContent"><section class="flowEditorSection" aria-label="Message and processing details">
+    return `<div data-flow-id="${escapeHtml(flow.id)}" class="flowEditorContent"><section class="flowEditorSection" aria-label="Message and processing details">
       <div class="formRow wide"><label>Message</label><input data-edit="messageText" type="text" value="${escapeHtml(flow.messageText||'')}" placeholder="Message name"></div>
       <div class="formRow"><label>Source</label>${componentSelectHtml('sourceComponentId',flow.sourceComponentId)}</div><div class="formRow"><label>Target</label>${componentSelectHtml('targetComponentId',flow.targetComponentId)}</div>
       <div class="formRow wide"><label>Timing</label><select data-edit="timing" ${first?'disabled':''}><option value="afterPrevious" ${flow.timing!=='withPrevious'?'selected':''}>${first?'First message':'After previous'}</option><option value="withPrevious" ${flow.timing==='withPrevious'?'selected':''}>With previous</option></select></div>
       <div class="formRow wide"><label>Processing action</label><textarea data-edit="actionText" rows="3" placeholder="What happens at the destination?">${escapeHtml(flow.actionText||'')}</textarea></div><div class="formRow wide"><label>Notes</label><textarea data-edit="notes" rows="2" placeholder="Optional context">${escapeHtml(flow.notes||'')}</textarea></div></section>
-      <details class="flowEditorAdvanced"><summary>Routing and step order</summary><section class="flowEditorSection" aria-label="Connection routing"><div class="formRow"><label>Source port</label>${portSelectHtml('sourcePortId',flow.sourcePortId||'',flow.sourceComponentId)}</div><div class="formRow"><label>Target port</label>${portSelectHtml('targetPortId',flow.targetPortId||'',flow.targetComponentId)}</div><div class="formRow"><label>Style</label><select data-edit="connectionStyle">${[['straight','Straight'],['arc','Curved'],['angular','Elbow']].map(([v,l])=>`<option value="${v}" ${flow.connectionStyle===v?'selected':''}>${l}</option>`).join('')}</select></div><div class="formRow"><label>Order</label><div class="stepOrderSpinner"><button data-action="step-order-up" aria-label="Move step up" ${first?'disabled':''}>${icon('up')}</button><span data-step-order-display>${escapeHtml(flow.sequenceNumber)}</span><button data-action="step-order-down" aria-label="Move step down" ${orderedFlows().at(-1)?.id===flow.id?'disabled':''}>${icon('down')}</button></div></div></section></details>
+      <details class="flowEditorAdvanced"><summary>Routing and step order</summary><section class="flowEditorSection" aria-label="Connection routing"><div class="formRow"><label>Source port</label>${portSelectHtml('sourcePortId',flow.sourcePortId||'',flow.sourceComponentId)}</div><div class="formRow"><label>Target port</label>${portSelectHtml('targetPortId',flow.targetPortId||'',flow.targetComponentId)}</div><div class="formRow"><label>Style</label><select data-edit="connectionStyle">${[['straight','Straight'],['arc','Curved'],['angular','Elbow']].map(([v,l])=>`<option value="${v}" ${flow.connectionStyle===v?'selected':''}>${l}</option>`).join('')}</select></div><div class="formRow"><label>${orderLocked?'Order (search active)':'Order'}</label><div class="stepOrderSpinner"><button data-action="step-order-up" aria-label="Move step up" ${first||orderLocked?'disabled':''}>${icon('up')}</button><span data-step-order-display>${escapeHtml(flow.sequenceNumber)}</span><button data-action="step-order-down" aria-label="Move step down" ${orderLocked||orderedFlows().at(-1)?.id===flow.id?'disabled':''}>${icon('down')}</button></div></div></section></details>
       <details class="flowEditorAdvanced"><summary>Processing image${flow.processingImageDataUrl?' · Attached':''}</summary><section class="flowEditorSection flowEditorImageSection" aria-label="Processing image">${flow.processingImageDataUrl?`<img class="stepImage" src="${escapeHtml(flow.processingImageDataUrl)}" alt="Processing image">`:'<p class="propertyHint">Add an image to show while this step is processing.</p>'}<div class="detailActions"><button data-action="upload-image" type="button">Upload / replace image</button><button data-action="remove-image" type="button" ${flow.processingImageDataUrl?'':'disabled'}>Remove image</button></div></section></details></div>`;
   }
 
   function componentSelectHtml(field, selectedId){
-    return `<select data-edit="${field}">${state.components.map(c => `<option value="${c.id}" ${c.id===selectedId ? 'selected' : ''}>${escapeHtml(c.name || 'Component')}</option>`).join('')}</select>`;
+    return `<select data-edit="${field}">${state.components.filter(c=>!insertionDraft || canConnect(c)).map(c => `<option value="${escapeHtml(c.id)}" ${c.id===selectedId ? 'selected' : ''}>${escapeHtml(c.name || 'Component')}</option>`).join('')}</select>`;
   }
 
   function dashPattern(style,width=1.5){return style==='dashed'?`${width*4} ${width*3}`:style==='dotted'?`${width} ${width*2}`:'none';}
@@ -1499,18 +1519,155 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     Object.assign(comp,elements.style(state.settings.diagramTheme,state.settings.diagramPalette,comp.shape));
   }
 
+  function selectedComponents(){
+    const ids=state.ui.selectedComponentIds;
+    if(ids.length<2)return ids.map(findComponent).filter(Boolean);
+    const byId=new Map(state.components.map(c=>[c.id,c]));
+    return ids.map(id=>byId.get(id)).filter(Boolean);
+  }
+
+  function renderSelectionTools(){
+    if(drag || placement || connectSourceId || inlineEditor || flowEditorOriginalAll ||
+       state.settings.activeCanvasMode!=='select' || state.ui.presentationMode || animation.running){
+      return floatingToolbar.hide();
+    }
+    const flow=selectedFlow(),components=selectedComponents();
+    if(!flow && !components.length)return floatingToolbar.hide();
+    const kind=flow?'connection':components.length===1?'component':'multi';
+    const {zoom,panX,panY}=state.settings;
+    const screen=box=>({x:box.x*zoom+panX,y:box.y*zoom+panY,width:box.width*zoom,height:box.height*zoom});
+    const obstacles=[],selected=new Set(state.ui.selectedComponentIds);
+    for(const c of state.components){
+      if(!selected.has(c.id) && c.shape!=='package')obstacles.push(screen(c));
+    }
+    for(const [id,box] of labelPlacements)if(flow?.id!==id)obstacles.push(screen(box));
+    for(const el of els.overlayLayer.querySelectorAll('.flowBendHandle,.flowEndpointHandle')){
+      obstacles.push(screen(el.getBBox()));
+    }
+    let anchor;
+    if(flow){
+      anchor=labelPlacements.get(flow.id);
+      if(!anchor){
+        // A step selected in the Flow panel may have its connector hidden.
+        // Anchor its actions at the route without revealing the path or label.
+        const path=connectionPath(flow);
+        anchor={x:path.labelX,y:path.labelY,width:0,height:0};
+      }
+    }else anchor=selectionLayout.bounds(components);
+    floatingToolbar.render({
+      key:JSON.stringify([kind,flow?.id,flow?.hiddenInDrawingMode,flow?.sequenceNumber,components.map(c=>[c.id,c.shape])]),
+      count:kind==='multi'?layoutItems().length:components.length,
+      anchor:screen(anchor),obstacles,kind,connectable:canConnect(components[0]),step:flow?.sequenceNumber,
+      hidden:flow?.hiddenInDrawingMode,labelMoved:!!flow?.labelOffset,painter,
+      canPaste:copiedFormat?.kind===(flow?'connection':'component')
+    });
+  }
+
+  function setPainter(mode){
+    painter=mode;
+    lastComponentClick=null;
+    lastLabelClick=null;
+    if(painter)els.canvasWrap.dataset.painter=copiedFormat.kind;
+    else delete els.canvasWrap.dataset.painter;
+    updateStatus();
+    renderSelectionTools();
+  }
+
+  function copyFormat(mode=null){
+    const format=formatting.copy(selectedComponent(),selectedFlow());
+    if(!format)return showToast('Select one component or connection to copy its formatting.');
+    floatingToolbar.close(true);
+    copiedFormat=format;
+    setPainter(mode);
+    if(!mode)showToast('Formatting copied');
+  }
+
+  function pasteFormat(components,flow){
+    floatingToolbar.close(true);
+    if(!copiedFormat)return showToast('Copy formatting first.');
+    const compatible=copiedFormat.kind==='connection'?!!flow:components.length>0;
+    if(!compatible){
+      showToast(copiedFormat.kind==='connection'?'Choose a connection to format.':'Choose a component to format.');
+      return;
+    }
+    if(formatting.apply(copiedFormat,components,flow))pushHistory('paste formatting');
+    else showToast('Formatting already matches');
+    if(painter==='once'){
+      setPainter(null);
+      if(flow)selectFlow(flow.id);
+      else if(components.length===1)selectComponent(components[0].id,false);
+    }
+    renderAll();
+  }
+
+  function toggleConnectorVisibility(flow){
+    flow.hiddenInDrawingMode=!flow.hiddenInDrawingMode;
+    selectFlow(flow.id);
+    pushHistory(flow.hiddenInDrawingMode?'hide connector in drawing mode':'show connector in drawing mode');
+    renderAll();
+    showToast(flow.hiddenInDrawingMode?'Connector hidden in drawing mode':'Connector shown in drawing mode');
+  }
+
+  function selectionAction(action,value,clicks){
+    const flow=selectedFlow(),component=selectedComponent();
+    if(action==='paint'){
+      if(clicks===2)copyFormat('repeat');
+      else if(painter)setPainter(null);
+      else copyFormat('once');
+      return;
+    }
+    if(painter)setPainter(null);
+    switch(action){
+      case 'copyFormat': return copyFormat();
+      case 'pasteFormat': return pasteFormat(selectedComponents(),flow);
+      case 'layout': return arrangeSelection(value);
+      case 'duplicate': return duplicateSelection();
+      case 'delete': return deleteSelection();
+      case 'front': return bringToFront();
+      case 'back': return sendToBack();
+      case 'rename': return renameComponent(component.id);
+      case 'connect': return startConnectionFromSource(component.id);
+      case 'edit': return openFlowEditor(flow.id);
+      case 'resetLabel': return resetLabel(flow.id);
+      case 'visibility': return toggleConnectorVisibility(flow);
+      case 'thickness':
+      case 'lineStyle': {
+        const next=action==='thickness'?Number(value):value;
+        if(connectionAppearance(flow)[action]===next)return;
+        (flow.style ||= {})[action]=next;
+        pushHistory('edit line appearance');
+        renderAll();
+        break;
+      }
+    }
+  }
+
   function setupAppearance(){
     appearance=globalThis.MessageFlowAppearance.create({panel:els.propertiesPanel,
-      getTargets:()=>state.ui.selectedComponentIds.length?state.ui.selectedComponentIds.map(id=>{const c=findComponent(id);return {model:c,defaults:c?componentAppearance(c):null};}).filter(t=>t.model):selectedFlow()?[{model:selectedFlow().style ||= {}}]:[],
+      getTargets:(editing=false)=>{
+        const flow=selectedFlow();
+        if(flow){
+          if(editing)flow.style ||= {};
+          return [{model:flow.style || {},defaults:connectionAppearance(flow)}];
+        }
+        return selectedComponents().map(c=>({model:c,defaults:componentAppearance(c)}));
+      },
       preview:()=>{renderCanvas();},commit:()=>{pushHistory('edit appearance');renderToolbarState();},
       reset:()=>{state.ui.selectedComponentIds.forEach(id=>resetComponentAppearance(findComponent(id)));const f=selectedFlow();if(f)f.style={color:state.settings.diagramTheme==='monochrome'?'#525252':'#64748b',textColor:'#202b3c',thickness:1.7};pushHistory('reset appearance');renderAll();}});
   }
 
   function renderProperties(){
     const comp=selectedComponent(),flow=selectedFlow(),count=state.ui.selectedComponentIds.length;
-    if(count>1){els.propertiesPanel.innerHTML=`<div class="inspectorSelection"><strong>${count} elements selected</strong><span>Shared appearance · mixed values are shown</span></div>${appearance.html()}`;return;}
+    if(count>1){
+      const items=layoutItems();
+      const note=items.length<count && items.length>1?'<span>Attachments and package contents follow their owners.</span>':'';
+      els.propertiesPanel.innerHTML=`<div class="inspectorSelection"><strong>${count} elements selected</strong>${note}</div>
+        ${layoutControls.html(items,escapeHtml)}${appearance.html()}`;
+      return;
+    }
+
     if(comp){
-      els.propertiesPanel.innerHTML=`<section class="inspectorSection" aria-label="Element"><div class="inspectorHeading"><h3>Element</h3><span>${escapeHtml(shapeLabel(comp.shape))}</span></div><div class="formRow wide"><label>Component name</label><input id="propName" type="text" value="${escapeHtml(comp.name)}"></div><div class="formRow wide"><label>Shape</label><select id="propShape">${SHAPES.filter(s=>elements.attached(comp.shape)?s===comp.shape:!elements.attached(s)).map(s=>`<option value="${s}" ${comp.shape===s?'selected':''}>${shapeLabel(s)}</option>`).join('')}</select></div><details class="inspectorAdvanced"><summary>${elements.attached(comp.shape)?'Attachment':'UML and details'}</summary>${elementProperties(comp)}</details></section>${appearance.html()}${elements.attached(comp.shape)?'':`<details class="inspectorAdvanced inspectorSection"><summary>Layout</summary><div class="inspectorColumns"><label class="inspectorField">Width<input id="propWidth" type="number" min="40" max="4000" value="${comp.width}"></label><label class="inspectorField">Height<input id="propHeight" type="number" min="30" max="4000" value="${comp.height}"></label></div></details>`}<div class="detailActions"><button id="duplicatePropBtn">${icon('copy')}Duplicate</button></div>`;return;
+      els.propertiesPanel.innerHTML=`<section class="inspectorSection" aria-label="Element"><div class="inspectorHeading"><h3>Element</h3><span>${escapeHtml(shapeLabel(comp.shape))}</span></div><div class="formRow wide"><label>Component name</label><input id="propName" type="text" value="${escapeHtml(comp.name)}"></div><div class="formRow wide"><label>Shape</label><select id="propShape">${SHAPES.filter(s=>elements.attached(comp.shape)?s===comp.shape:!elements.attached(s)).map(s=>`<option value="${s}" ${comp.shape===s?'selected':''}>${shapeLabel(s)}</option>`).join('')}</select></div><details class="inspectorAdvanced"><summary>${elements.attached(comp.shape)?'Attachment':'UML and details'}</summary>${elementProperties(comp)}</details></section>${appearance.html()}${elements.attached(comp.shape)?'':`<details class="inspectorAdvanced inspectorSection"><summary>Layout</summary><div class="inspectorColumns"><label class="inspectorField">Width<input id="propWidth" type="number" step="any" min="40" max="4000" value="${comp.width}"></label><label class="inspectorField">Height<input id="propHeight" type="number" step="any" min="30" max="4000" value="${comp.height}"></label></div></details>`}<div class="detailActions"><button id="duplicatePropBtn">${icon('copy')}Duplicate</button></div>`;return;
     }
     if(flow){
       els.propertiesPanel.innerHTML=`<section class="inspectorSection"><div class="inspectorHeading"><h3>Step ${escapeHtml(flow.sequenceNumber)}</h3><button type="button" id="editSelectedFlow">${icon('pencil')}Edit step</button></div><strong>${escapeHtml(flow.messageText||'Message')}</strong><p class="propertyHint">${escapeHtml(componentName(flow.sourceComponentId))} → ${escapeHtml(componentName(flow.targetComponentId))}</p><div class="formRow"><label>Connection</label><select id="propConnectionStyle"><option value="straight" ${flow.connectionStyle==='straight'?'selected':''}>Straight</option><option value="arc" ${flow.connectionStyle==='arc'?'selected':''}>Curved</option><option value="angular" ${flow.connectionStyle==='angular'?'selected':''}>Elbow</option></select></div></section>${appearance.html(true)}<button id="resetLabelBtn" ${flow.labelOffset?'':'disabled'}>${icon('reset')}Reset label position</button>`;return;
@@ -1535,9 +1692,11 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     $('presentationSummary').hidden = !state.ui.presentationMode;
     $('presentationCounter').textContent = counter;
     $('presentationPhase').textContent = phaseLabel;
-    $('presentationMessage').textContent = [...new Set(flows.map(f => f.messageText))].join(' | ') || 'Your flow, one message at a time';
+    const summary = motion.summary(flows,componentName);
+    $('presentationMessage').textContent = summary.name || 'Your flow, one message at a time';
     $('presentationMessage').title=$('presentationMessage').textContent;
-    $('presentationRoute').textContent = flows.length > 1 ? flows.map(f => f.messageText).join(' · ') : flows.length ? componentName(flows[0].sourceComponentId) + ' → ' + componentName(flows[0].targetComponentId) : 'Choose a message below or press Play to begin.';
+    $('presentationRoute').textContent = summary.route || 'Choose a message below or press Play to begin.';
+
     $('presentationRoute').title=$('presentationRoute').textContent;
     els.presentationStepLabel.textContent = flows.length > 1 ? 'Simultaneous messages' : 'Message details';
     $('presentationDetails').innerHTML = flows.length ? flows.map(f => '<section class="storyMessage">'
@@ -1569,7 +1728,8 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
 
   function populateFlowEditor(flow){
     if(!flow) return;
-    els.flowEditorTitle.textContent = `Edit step ${flow.sequenceNumber || ''}: ${flow.messageText || 'Message'}`;
+    els.flowEditorTitle.textContent=insertionDraft?'Insert step '+flow.sequenceNumber:`Edit step ${flow.sequenceNumber}: ${flow.messageText || 'Message'}`;
+
     els.flowEditorBody.dataset.flowId = flow.id;
     const opened=[...els.flowEditorBody.querySelectorAll('details')].map(d=>d.open);
     els.flowEditorBody.innerHTML = flowEditorHtml(flow);
@@ -1588,38 +1748,90 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     });
   }
 
-  function openFlowEditor(flowId){
-    const flow = findFlow(flowId);
-    if(!flow) return;
+  function insertStep(afterId){
+    if(afterId!==null && flowPanel.locked())return;
+    const index=afterId===null?state.messageFlows.length:state.messageFlows.findIndex(f=>f.id===afterId)+1;
+    if(afterId!==null && !index)return;
+    const components=state.components.filter(canConnect);
+    if(!components.length)return showToast('Add a connectable component first.');
+    const {source,target,timing}=panelSteps.insertion(state.messageFlows,index,components);
+    const flow=buildFlow(source,target);
+    // Let the editor choose facing ports if the user changes either endpoint.
+    Object.assign(flow,{sourcePortId:'',targetPortId:'',timing,messageText:'Message '+(index+1)});
+    openFlowEditor(flow.id,{flow,index,afterId,selection:state.ui.selectedFlowId,components:state.ui.selectedComponentIds});
+  }
+
+  function duplicateStep(flowId){
+    const newId=id('flow');
+    const next=panelSteps.duplicate(state.messageFlows,flowId,newId);
+    if(!next)return;
     stopAnimation(false);
+    renumberFlows(next);
+    selectFlow(newId);
+    pushHistory('duplicate step');
+    renderAll();
+    const row=flowPanel.reveal(newId);
+    row?.querySelector('[data-action="edit-flow"]').focus({preventScroll:true});
+    showToast(row?'Duplicated as step '+findFlow(newId).sequenceNumber:'Duplicate outside search results');
+  }
+
+  function openFlowEditor(flowId,draft=null){
+    const flow=draft?.flow || findFlow(flowId);
+    if(!flow || flowEditorOriginalAll)return;
+    stopAnimation(false);
+    resetConnectionDraft();
+    orderLocked=flowPanel.locked();
+    flowEditorOriginalAll=structuredClone(state.messageFlows);
+    insertionDraft=draft;
+    if(draft){
+      state.messageFlows.splice(draft.index,0,flow);
+      renumberFlows();
+    }
     selectFlow(flowId);
     renderAll();
-    flowEditorOriginalAll = JSON.parse(JSON.stringify(state.messageFlows));
     els.flowEditorBody.innerHTML='';
     populateFlowEditor(flow);
+    els.okFlowEditorBtn.textContent=draft?'Add step':'Save changes';
     els.flowEditorModal.classList.add('open');
     els.flowEditorModal.setAttribute('aria-hidden', 'false');
     els.app.inert = true;
-    const first = els.flowEditorBody.querySelector('[data-edit="messageText"]') || els.flowEditorBody.querySelector('input,select,textarea,button');
-    if(first) first.focus({preventScroll:true});
+    const first=els.flowEditorBody.querySelector('[data-edit="messageText"]');
+    first.focus({preventScroll:true});
+    if(draft)first.select();
   }
 
   function closeFlowEditor(mode='ok'){
-    if(!els.flowEditorModal) return;
-    const flowId = els.flowEditorBody?.dataset.flowId;
-    const original = flowEditorOriginalAll;
-    if(mode==='ok'){const flow=findFlow(flowId);if(flow)flow.messageText=flow.messageText.trim() || 'Message';}
-    const changed = original && JSON.stringify(state.messageFlows) !== JSON.stringify(original);
-    if(mode === 'cancel' && original) state.messageFlows = original;
-    flowEditorOriginalAll = null;
+    if(!flowEditorOriginalAll)return;
+    const flowId=els.flowEditorBody.dataset.flowId;
+    const original=flowEditorOriginalAll,draft=insertionDraft;
+    if(mode==='ok'){
+      const flow=findFlow(flowId);
+      if(flow)flow.messageText=flow.messageText.trim() || 'Message';
+    }else{
+      state.messageFlows=original;
+      if(draft){
+        state.ui.selectedFlowId=draft.selection;
+        state.ui.selectedComponentIds=draft.components;
+      }
+    }
+    flowEditorOriginalAll=null;
+    insertionDraft=null;
+    orderLocked=false;
     els.flowEditorModal.classList.remove('open');
-    els.flowEditorModal.setAttribute('aria-hidden', 'true');
-    els.app.inert = false;
-    if(mode === 'ok' && changed) pushHistory('edit flow step');
+    els.flowEditorModal.setAttribute('aria-hidden','true');
+    els.app.inert=false;
+    if(mode==='ok' && JSON.stringify(state.messageFlows)!==JSON.stringify(original)){
+      pushHistory(draft?'insert flow step':'edit flow step');
+    }
     renderAll();
-    saveLocal(true);
-    const trigger = Array.from(els.flowList.querySelectorAll('.flowItem')).find(item => item.dataset.flowId === flowId)?.querySelector('button[data-action="edit-flow"]');
-    (trigger || $('addComponentBtn')).focus({preventScroll:true});
+    if(draft && mode==='cancel'){
+      const slot=[...els.flowList.querySelectorAll('[data-insert-after]')].find(b=>b.dataset.insertAfter===draft.afterId);
+      (slot || $('addStepBtn')).focus({preventScroll:true});
+      return;
+    }
+    const row=flowPanel.reveal(flowId);
+    if(!row && mode==='ok')showToast('Step saved outside search results');
+    (row?.querySelector('[data-action="edit-flow"]') || $('flowSearch')).focus({preventScroll:true});
   }
 
   function onFlowEditorInput(e){
@@ -1641,6 +1853,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
   }
 
   function moveFlowStepFromEditor(flowId, direction){
+    if(orderLocked)return;
     const flows = orderedFlows();
     const index = flows.findIndex(f => f.id === flowId);
     if(index < 0) return;
@@ -1648,7 +1861,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     if(targetIndex === index) return showToast(direction < 0 ? 'Step is already first' : 'Step is already last');
     const [moved] = flows.splice(index, 1);
     flows.splice(targetIndex, 0, moved);
-    flows.forEach((f, i) => { f.sequenceNumber = i + 1; if(i === 0) f.timing = 'afterPrevious'; });
+    renumberFlows(flows);
     state.ui.selectedFlowId = flowId;
     renderCanvas();
     renderFlowPanel();
@@ -1672,8 +1885,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
       return;
     }
     if(action === 'delete-flow'){
-      state.messageFlows = state.messageFlows.filter(f => f.id !== flowId);
-      renumberFlows();
+      renumberFlows(retainFlows(f => f.id !== flowId));
       clearSelection(); closeFlowEditor('ok');
     }
   }
@@ -1692,10 +1904,15 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     els.animStatus.textContent = animation.running ? `${animation.paused ? 'Paused' : 'Animation'}: step ${activeSequenceLabel() || animation.index + 1}, ${animation.phase}${activeFlows().length > 1 ? ' (' + activeFlows().length + ' simultaneous)' : ''}` : 'Animation stopped';
     const hint = placement ? (elements.attached(placement.shape) ? `Place ${shapeLabel(placement.shape).toLowerCase()} on a component${placement.shape === 'umlPort' ? '' : ' or port'} · Esc to cancel` : `Place ${shapeLabel(placement.shape).toLowerCase()} · click to place · Esc to cancel`)
       : connectedDraft ? 'Choose an element to add and connect · Esc to cancel'
+      : connectSourceId && !connectSourcePortId ? 'Click a destination or click empty space to add a component · Esc to cancel'
       : connectSourceId ? 'Drop on a component to connect, or on empty space to add one · Esc to cancel'
       : state.settings.activeCanvasMode === 'connect' ? 'Choose a source connection handle, then a destination' : '';
     $('drawingHint').textContent = hint;
-    $('drawingHint').hidden = !hint;
+    if(painter){
+      const target=copiedFormat.kind==='connection'?'connection':'component';
+      $('drawingHint').textContent=(painter==='repeat'?'Paint '+target+'s':'Click a '+target+' to apply formatting')+' · Esc to stop';
+    }
+    $('drawingHint').hidden = !hint && !painter;
   }
 
   function isSelectedComponent(id){ return state.ui.selectedComponentIds.includes(id); }
@@ -1782,10 +1999,8 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
 
   function nextZ(){ return Math.max(0, ...state.components.map(c => c.zIndex || 0)) + 1; }
 
-  function addFlow(sourceId, targetId, sourcePortId=null, targetPortId=null, connectionStyle=null, commit=true){
-    if(!sourceId || !targetId) return;
-    renumberFlows();
-    const f = {
+  function buildFlow(sourceId,targetId,sourcePortId,targetPortId,connectionStyle){
+    return {
       id: id('flow'),
       sourceComponentId: sourceId,
       targetComponentId: targetId,
@@ -1802,6 +2017,12 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
       controlPoint: null,
       style: { color:'#64748b', thickness:1.7, textColor:'#202b3c' }
     };
+  }
+
+  function addFlow(sourceId, targetId, sourcePortId=null, targetPortId=null, connectionStyle=null, commit=true){
+    if(!sourceId || !targetId) return;
+    renumberFlows();
+    const f=buildFlow(sourceId,targetId,sourcePortId,targetPortId,connectionStyle);
     state.messageFlows.push(f);
     selectFlow(f.id);
     resetConnectionDraft(false,false);
@@ -1814,6 +2035,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
 
   function openConnectedPicker(point=null){
     const source=findComponent(connectSourceId);if(!source)return;
+    if(!connectSourcePortId && point)connectSourcePortId=nearestPortId(source,point);
     const side=portDefById(source,connectSourcePortId)?.[2]||'right';
     const shape=canConnect({shape:source.shape})&&!elements.attached(source.shape)?source.shape:'umlComponent';
     connectedDraft={sourceId:source.id,sourcePortId:connectSourcePortId,side,point,shape,reverse:false,style:connectChosenStyle,previewId:id('preview'),viewport:{panX:state.settings.panX,panY:state.settings.panY,zoom:state.settings.zoom}};
@@ -1882,6 +2104,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
   }
 
   function selectComponent(componentId, additive){
+    if(additive || !isSelectedComponent(componentId) || state.ui.selectedComponentIds.length!==1) repeatCopy=null;
     sidebarTab = 'properties';
     if(additive){
       if(isSelectedComponent(componentId)) state.ui.selectedComponentIds = state.ui.selectedComponentIds.filter(id => id !== componentId);
@@ -1893,6 +2116,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
   }
 
   function selectFlow(flowId){
+    repeatCopy = null;
     lastComponentClick = null;
     sidebarTab = 'flow';
     state.ui.selectedComponentIds = [];
@@ -1900,6 +2124,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
   }
 
   function clearSelection(){
+    repeatCopy = null;
     lastComponentClick = null;
     state.ui.selectedComponentIds = [];
     state.ui.selectedFlowId = null;
@@ -1910,8 +2135,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     if(ids.size){
       state.components = state.components.filter(c => !ids.has(c.id));
       state.components.forEach(c=>{if(ids.has(c.annotatedElementId))delete c.annotatedElementId;});
-      state.messageFlows = state.messageFlows.filter(f => !ids.has(f.sourceComponentId) && !ids.has(f.targetComponentId));
-      renumberFlows();
+      renumberFlows(retainFlows(f => !ids.has(f.sourceComponentId) && !ids.has(f.targetComponentId)));
       clearSelection();
       pushHistory('delete components');
       renderAll();
@@ -1919,8 +2143,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     }
     if(state.ui.selectedFlowId){
       const idToDelete = state.ui.selectedFlowId;
-      state.messageFlows = state.messageFlows.filter(f => f.id !== idToDelete);
-      renumberFlows();
+      renumberFlows(retainFlows(f => f.id !== idToDelete));
       if(state.ui.expandedFlowId === idToDelete) state.ui.expandedFlowId = null;
       clearSelection();
       pushHistory('delete flow');
@@ -1928,39 +2151,78 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     }
   }
 
-  function duplicateSelection(){
-    const copyIds = elements.descendants(state.ui.selectedComponentIds,state.components,true);
-    const selected = state.components.filter(c => copyIds.has(c.id));
-    if(!selected.length) return showToast('Select one or more components to duplicate');
-    const idMap = new Map();
-    const copies = selected.map(c => {
-      const copy = JSON.parse(JSON.stringify(c));
-      copy.id = id('cmp');
-      copy.name = `${c.name} copy`;
-      copy.x += 28; copy.y += 28; copy.zIndex = nextZ() + idMap.size;
-      idMap.set(c.id, copy.id);
+  function retainFlows(keep){
+    // Removing a group leader must not join its remaining messages to an unrelated group.
+    return motion.groups(state.messageFlows).flatMap(group => group
+      .filter(keep)
+      .map((flow,index) => ({...flow,timing:index ? 'withPrevious' : 'afterPrevious'})));
+  }
+
+  function flowsForCopy(ids){
+    return retainFlows(f => ids.has(f.sourceComponentId) && ids.has(f.targetComponentId));
+  }
+
+  function copyName(name){
+    const suffix=/ copy(?: (\d+))?$/.exec(name);
+    return suffix ? name.slice(0,suffix.index)+' copy '+(Number(suffix[1]||1)+1) : name+' copy';
+  }
+
+  function cloneSelection(ids,rename){
+    const idMap=new Map(), firstZ=nextZ();
+    const attachments=new Map(), spacing=new Map();
+    const copies=state.components.filter(c=>ids.has(c.id)).map(c=>{
+      const copy=JSON.parse(JSON.stringify(c));
+      copy.id=id('cmp');
+      copy.zIndex=firstZ+idMap.size;
+      if(rename) copy.name=copyName(c.name);
+      if(c.attachment && !ids.has(c.ownerId)){
+        // A port copied without its owner repeats the spacing along its edge.
+        attachments.set(copy.id,{...c.attachment});
+        const prior=ids===repeatCopy?.ids && repeatCopy.attachments.get(c.id);
+        if(prior?.side===c.attachment.side)spacing.set(copy.id,c.attachment.ratio-prior.ratio);
+      }
+      idMap.set(c.id,copy.id);
       return copy;
     });
-    const flowCopies = state.messageFlows.filter(f => idMap.has(f.sourceComponentId) && idMap.has(f.targetComponentId)).map(f => ({
-      ...JSON.parse(JSON.stringify(f)), id:id('flow'), sourceComponentId:idMap.get(f.sourceComponentId), targetComponentId:idMap.get(f.targetComponentId), sequenceNumber:state.messageFlows.length + 1
+    const flowCopies=flowsForCopy(idMap).map(f=>({
+      ...JSON.parse(JSON.stringify(f)),id:id('flow'),
+      sourceComponentId:idMap.get(f.sourceComponentId),targetComponentId:idMap.get(f.targetComponentId)
     }));
-    remapAttachments(copies,idMap);
+    remapAttachments(copies,idMap,spacing);
     state.components.push(...copies);
-    const existingFlows = orderedFlows();
-    state.messageFlows.push(...flowCopies);
-    renumberFlows([...existingFlows, ...flowCopies]);
-    state.ui.selectedComponentIds = copies.map(c => c.id);
-    state.ui.selectedFlowId = null;
+    renumberFlows([...state.messageFlows,...flowCopies]);
+    state.ui.selectedComponentIds=copies.map(c=>c.id);
+    state.ui.selectedFlowId=null;
+    lastComponentClick=null;
+    const source=state.components.find(c=>idMap.has(c.id)&&!c.ownerId);
+    const repeat={ids:new Set(state.ui.selectedComponentIds),attachments,anchorId:idMap.get(source?.id),
+      origin:source && {x:source.x,y:source.y}};
+    return {repeat,idMap,flowCopies};
+  }
+
+  function duplicateSelection(){
+    const ids=selectionMembers();
+    if(!ids.size) return showToast('Select one or more components to duplicate');
+    const anchor=ids===repeatCopy?.ids ? findComponent(repeatCopy.anchorId) : null;
+    // Measure after any drag or nudge, so the first copy sets the spacing.
+    const dx=anchor ? anchor.x-repeatCopy.origin.x : 0;
+    const dy=anchor ? anchor.y-repeatCopy.origin.y : 0;
+    const {repeat}=cloneSelection(ids,true);
+    repeatCopy=repeat;
+    const movement=beginMove(repeat.ids,repeat.anchorId);
+    if(dx||dy)movement.move(dx,dy,{duplicate:true});
+    else movement.move(28,28,{duplicate:true});
     pushHistory('duplicate');
     renderAll();
+    els.svg.focus({preventScroll:true});
   }
 
   function copySelection(cut=false){
-    const ids = elements.descendants(state.ui.selectedComponentIds,state.components,true);
+    const ids = selectionMembers();
     if(!ids.size) return showToast('Select components to copy');
     clipboard = {
       components: state.components.filter(c => ids.has(c.id)).map(c => JSON.parse(JSON.stringify(c))),
-      flows: state.messageFlows.filter(f => ids.has(f.sourceComponentId) && ids.has(f.targetComponentId)).map(f => JSON.parse(JSON.stringify(f)))
+      flows: JSON.parse(JSON.stringify(flowsForCopy(ids)))
     };
     if(cut){state.ui.selectedComponentIds=[...ids];deleteSelection();}
     else { showToast('Copied'); renderToolbarState(); }
@@ -1979,22 +2241,22 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     });
     const flows = clipboard.flows.map(f => {
       const copy = JSON.parse(JSON.stringify(f));
-      copy.id = id('flow'); copy.sourceComponentId = idMap.get(f.sourceComponentId); copy.targetComponentId = idMap.get(f.targetComponentId); copy.sequenceNumber = state.messageFlows.length + 1;
+      copy.id = id('flow'); copy.sourceComponentId = idMap.get(f.sourceComponentId); copy.targetComponentId = idMap.get(f.targetComponentId);
       return copy;
     }).filter(f => f.sourceComponentId && f.targetComponentId);
     remapAttachments(copies,idMap);
     state.components.push(...copies);
-    const existingFlows = orderedFlows();
-    state.messageFlows.push(...flows);
-    renumberFlows([...existingFlows, ...flows]);
+    renumberFlows([...state.messageFlows, ...flows]);
+
     state.ui.selectedComponentIds = copies.map(c => c.id);
     state.ui.selectedFlowId = null;
     pushHistory('paste');
     renderAll();
   }
 
-  function renumberFlows(flows=orderedFlows()){
-    flows.forEach((f, i) => { f.sequenceNumber = i + 1; if(i === 0) f.timing = 'afterPrevious'; });
+  function renumberFlows(flows=state.messageFlows){
+    state.messageFlows = documents.numberSteps(flows);
+    if(animation.running) stopAnimation(false);
   }
 
   function validateFlow(showSuccess=true){
@@ -2029,34 +2291,14 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
   }
   function activeFlows(){ return activeGroup()?.flows || []; }
 
-  function activeAnimatedFlows(){
-    // During transfer we also trust the cached path list. This makes the active
-    // connection rendering robust even if the ordered flow list is re-rendered
-    // while the animation frame is running.
-    let flows = activeFlows();
-    const cachedIds = (animation.pathCache?.paths || []).map(p => p.flowId);
-    if(animation.running && cachedIds.length){
-      const byId = new Map(flows.map(f => [f.id, f]));
-      cachedIds.forEach(flowId => {
-        const flow = findFlow(flowId);
-        if(flow) byId.set(flow.id, flow);
-      });
-      flows = [...byId.values()];
-    }
-    return flows;
-  }
-
-  function activeFlow(){ return activeAnimatedFlows()[0] || null; }
-  function activeFlowIds(){ return new Set(activeAnimatedFlows().map(f => f.id)); }
+  function activeFlow(){ return activeFlows()[0] || null; }
+  function activeFlowIds(){ return new Set(activeFlows().map(f => f.id)); }
   function activeSequenceLabel(){ return activeGroup()?.label || activeFlow()?.sequenceNumber || ''; }
-  function animationPathCacheFor(flowId){
-    const paths = animation.pathCache?.paths || [];
-    return paths.find(p => p.flowId === flowId) || null;
-  }
-  function animationSourceIds(){ return new Set(animation.running && animation.phase === 'transfer' ? activeAnimatedFlows().map(f => f.sourceComponentId) : []); }
-  function animationTargetIds(){ return new Set(animation.running && ['arrived','processing'].includes(animation.phase) && !animation.manualWaiting ? activeAnimatedFlows().map(f => f.targetComponentId) : []); }
+
+  function animationSourceIds(){ return new Set(animation.running && animation.phase === 'transfer' ? activeFlows().map(f => f.sourceComponentId) : []); }
+  function animationTargetIds(){ return new Set(animation.running && ['arrived','processing'].includes(animation.phase) && !animation.manualWaiting ? activeFlows().map(f => f.targetComponentId) : []); }
   function processingPhaseEnabled(){ return !state.ui.presentationMode || state.settings.showProcessingActionInPresentation; }
-  function animationProcessingIds(){ return animation.running && !animation.manualWaiting && animation.phase === 'processing' && processingPhaseEnabled() ? new Set(activeAnimatedFlows().map(f => f.targetComponentId)) : new Set(); }
+  function animationProcessingIds(){ return animation.running && !animation.manualWaiting && animation.phase === 'processing' && processingPhaseEnabled() ? new Set(activeFlows().map(f => f.targetComponentId)) : new Set(); }
 
   function finishManualMessage(){
     if(animation.autoTimer) clearTimeout(animation.autoTimer);
@@ -2075,7 +2317,6 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
       animation.autoTimer = null;
       animation.autoRemaining = 0;
       animation.phase = 'arrived';
-      animation.token = Object.fromEntries(activeFlows().map(flow => [flow.id, connectionPath(flow, orderedFlows()).targetPoint]));
       // Paused playback settles the message only after Resume, without another delay.
       if(!animation.paused && state.settings.animationMode === 'auto') return nextPhase();
     }
@@ -2097,11 +2338,10 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     if(animation.autoTimer) clearTimeout(animation.autoTimer);
     if(activeAnimationFrame) cancelAnimationFrame(activeAnimationFrame);
     animation.autoTimer = null; activeAnimationFrame = null;
-    removeMeasurePath();
     animation.running = false; animation.paused = false;
     animation.manualWaiting = false; animation.phaseInspection = false;
     animation.phase = 'ready'; animation.index = index;
-    animation.pathCache = null; animation.token = {}; animation.completed = new Set();
+    animation.pathCache = null; animation.completed = new Set();
     clearSelection(); renderAll();
   }
 
@@ -2145,7 +2385,6 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     animation.index = clamp(index, 0, animationGroups().length-1);
     animation.phase = 'transfer';
     if(!continuing) animation.completed = new Set();
-    animation.token = {};
     animation.elapsedBeforePause = 0;
     beginTransfer();
     renderAll();
@@ -2160,14 +2399,12 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     animation.index = -1;
     animation.completed = new Set();
     animation.phase = 'stopped';
-    animation.token = {};
     animation.pathCache = null;
     animation.elapsedBeforePause = 0;
     if(animation.autoTimer) clearTimeout(animation.autoTimer);
     animation.autoTimer = null;
     if(activeAnimationFrame) cancelAnimationFrame(activeAnimationFrame);
     activeAnimationFrame = null;
-    removeMeasurePath();
     renderAll();
     if(show) showToast('Animation stopped');
   }
@@ -2175,67 +2412,39 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
   function beginTransfer(){
     resetFeedback();
     if(activeAnimationFrame) cancelAnimationFrame(activeAnimationFrame);
-    removeMeasurePath();
-    const flows = activeFlows();
+    const flows=activeFlows();
     if(!flows.length) return completeAnimation();
-    const all = orderedFlows();
-    const paths = flows.map(flow => {
-      const data = connectionPath(flow, all);
-      const temp = svgEl('path', { d:data.d, fill:'none', stroke:'none', style:'opacity:0;pointer-events:none' });
-      els.svg.appendChild(temp);
-      const length = temp.getTotalLength ? temp.getTotalLength() : 1;
-      const start = temp.getPointAtLength(0);
-      temp.remove();
-      return { flowId:flow.id, d:data.d, length, sourcePoint:{x:start.x,y:start.y}, targetPoint:data.targetPoint };
-    });
-    animation.pathCache = { paths };
-    animation.transferDuration = motion.transferDuration(durationForAnimationSpeed(state.settings.animationSpeed),paths.map(path=>path.length));
-    animation.transferProgress = 0;
-    animation.phase = 'transfer';
-    animation.token = Object.fromEntries(paths.map(path => [path.flowId,path.sourcePoint]));
-    animation.startTime = performance.now();
-    animation.elapsedBeforePause = 0;
+    animation.pathCache=null;
+    const paths=playbackPaths(flows);
+    animation.transferDuration=motion.transferDuration(durationForAnimationSpeed(state.settings.animationSpeed),[...paths.values()].map(path=>path.baseLength));
+    animation.transferProgress=0;
+    animation.phase='transfer';
+    animation.startTime=performance.now();
+    animation.elapsedBeforePause=0;
     animateTransfer();
   }
 
   function animateTransfer(){
-    const flows = activeFlows();
-    const paths = animation.pathCache?.paths || [];
-    if(!animation.running || animation.paused || !flows.length || !paths.length) return;
-    removeMeasurePath();
-    const measures = paths.map(path => {
-      const temp = svgEl('path', { d:path.d, fill:'none', stroke:'none', style:'opacity:0;pointer-events:none' });
-      els.svg.appendChild(temp);
-      return { ...path, el:temp };
-    });
-    animation.measurePathEl = measures.map(m => m.el);
-    const duration = animation.transferDuration;
-    const tick = (now) => {
-      if(!animation.running || animation.paused){ removeMeasurePath(); return; }
-      const elapsed = animation.elapsedBeforePause + (now - animation.startTime);
-      const t = clamp(elapsed / duration, 0, 1);
-      animation.transferProgress = t;
-      const tokens = {};
-      measures.forEach(m => {
-        const p = m.el.getPointAtLength(m.length * (reducedMotion.matches ? (t >= 1 ? 1 : 0) : motion.travelProgress(t)));
-        tokens[m.flowId] = { x:p.x, y:p.y };
-      });
-      animation.token = tokens;
-      renderCanvas(); renderPlaybackProgress();
-      if(t >= 1){
-        removeMeasurePath();
-        animation.phase = 'arrived';
+    const duration=animation.transferDuration;
+    const tick=now=>{
+      if(!animation.running || animation.paused) return;
+      const elapsed=animation.elapsedBeforePause+(now-animation.startTime);
+      animation.transferProgress=clamp(elapsed/duration,0,1);
+      if(animation.transferProgress>=1){
+        animation.phase='arrived';
         startPhaseFeedback('arrived',430);
-        animation.token = Object.fromEntries(paths.map(path => [path.flowId, path.targetPoint]));
         renderAll();
-        activeAnimationFrame = null;
+        activeAnimationFrame=null;
         scheduleAutoNext(650);
         return;
       }
-      activeAnimationFrame = requestAnimationFrame(tick);
+      renderCanvas();
+      renderPlaybackProgress();
+      activeAnimationFrame=requestAnimationFrame(tick);
     };
-    activeAnimationFrame = requestAnimationFrame(tick);
+    activeAnimationFrame=requestAnimationFrame(tick);
   }
+
 
   function scheduleAutoNext(delay=700){
     if(animation.autoTimer) clearTimeout(animation.autoTimer);
@@ -2267,7 +2476,6 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     if(animation.phase === 'arrived' && processingPhaseEnabled()){
       animation.phase = 'processing';
       startPhaseFeedback('processing',900);
-      animation.token = {};
       renderAll();
       scheduleAutoNext(900);
       return;
@@ -2288,7 +2496,6 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     resetFeedback();
     if(animation.phase === 'processing'){
       animation.phase = 'arrived';
-      animation.token = Object.fromEntries(activeFlows().map(flow => [flow.id, connectionPath(flow, orderedFlows()).targetPoint]));
     }else if(animation.phase === 'arrived'){
       animation.phase = 'transfer';
       beginTransfer();
@@ -2297,13 +2504,11 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     }else if(animation.phase === 'transfer' && animation.index > 0){
       if(activeAnimationFrame) cancelAnimationFrame(activeAnimationFrame);
       activeAnimationFrame = null;
-      removeMeasurePath();
       animation.pathCache = null;
       const groups = animationGroups();
       animation.index--;
       (groups[animation.index]?.flows || []).forEach(flow => animation.completed.delete(flow.id));
       animation.phase = processingPhaseEnabled() ? 'processing' : 'arrived';
-      animation.token = processingPhaseEnabled() ? {} : Object.fromEntries(activeFlows().map(flow => [flow.id, connectionPath(flow, orderedFlows()).targetPoint]));
     }
     renderAll();
   }
@@ -2321,12 +2526,10 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
   }
 
   function completeAnimation(){
-    removeMeasurePath();
     animation.manualWaiting = false;
     animation.index = Math.max(0,animationGroups().length-1);
     const loopAuto = state.settings.animationMode === 'auto' && animation.running && state.settings.loopAnimation !== false;
     animation.phase = 'completed';
-    animation.token = {};
     if(loopAuto){
       animation.completed = new Set(orderedFlows().map(f => f.id));
       renderAll();
@@ -2361,7 +2564,6 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
         animation.autoTimer = null;
       }
       if(activeAnimationFrame) cancelAnimationFrame(activeAnimationFrame);
-      removeMeasurePath();
       showToast('Animation paused');
     }
     renderToolbarState();
@@ -2530,12 +2732,14 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
   }
 
   async function loadDiagramFromText(text, sourceName='diagram'){
+    if(state.ui.presentationMode) return false;
     try{
       const candidate = mergeDefaults(documents.normalizeDiagram(JSON.parse(text)));
       candidate.settings.diagramFileName = normalizedJsonFileName(sourceName || candidate.settings.diagramFileName);
       stopAnimation(false);
       resetConnectionDraft(false);
       sidebarTab = 'flow';
+      flowPanel.newDiagram();
       state = candidate;
       currentFileName = candidate.settings.diagramFileName;
       clearSelection();
@@ -2613,6 +2817,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
   }
 
   function resetConnectionDraft(keepConnectMode=false,restoreView=true){
+    if(painter)setPainter(null);
     if(restoreView&&connectedDraft?.viewport)Object.assign(state.settings,connectedDraft.viewport);
     connectedPicker?.close();connectedDraft=null;connectTarget=null;precisePortsId=null;nameMessageFlowId=null;
     lastComponentClick = null;
@@ -2626,6 +2831,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
 
   function openInlineEditor(value, worldBox, onCommit, multiline=true){
     closeInlineEditor(false);
+    floatingToolbar.hide();
     const p = worldToScreen({x:worldBox.x, y:worldBox.y});
     inlineEditor = document.createElement(multiline ? 'textarea' : 'input');
     inlineEditor.className = 'inlineEditor';
@@ -2653,6 +2859,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     inlineEditor = null;
     if(commit && editor._commit) editor._commit(editor.value);
     editor.remove();
+    renderSelectionTools();
   }
 
   function loadExample(){
@@ -2661,6 +2868,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     }
     resetConnectionDraft(false);
     sidebarTab = 'flow';
+    flowPanel.newDiagram();
     state = defaultState();
     state.settings.diagramFileName = 'Order flow example.json';
     currentFileName = state.settings.diagramFileName || 'event-flow-designer.json';
@@ -2778,6 +2986,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
       targetPortId:d.targetPortId,
       timing:'afterPrevious',
       controlPoint:d.controlPoint,
+      hiddenInDrawingMode:false,
       visibleInEditor:true
     }));
 
@@ -2792,37 +3001,41 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     state.settings.panY = 34;
   }
 
-  function align(direction){
-    const selected = state.components.filter(c => state.ui.selectedComponentIds.includes(c.id));
-    if(selected.length < 2) return showToast('Select multiple components');
-    if(direction === 'horizontal'){
-      const centerY = selected.reduce((sum, c) => sum + c.y + c.height / 2, 0) / selected.length;
-      selected.forEach(c => c.y = Math.round(centerY - c.height / 2));
-    }else if(direction === 'vertical'){
-      const centerX = selected.reduce((sum, c) => sum + c.x + c.width / 2, 0) / selected.length;
-      selected.forEach(c => c.x = Math.round(centerX - c.width / 2));
+  function layoutItems(){
+    return selectionLayout.targets(state.components,state.ui.selectedComponentIds);
+  }
+
+  function renderLayoutMenu(){
+    $('layoutMenu').innerHTML=layoutControls.html(layoutItems(),escapeHtml,true);
+  }
+
+  function beginLayout(items){
+    return selectionLayout.begin(items,state.components,state.messageFlows,selectionMembers());
+  }
+
+  function closeLayoutMenu(){
+    $('selectionTools').open=false;
+    $('selectionTools').querySelector('summary').focus({preventScroll:true});
+  }
+
+  function onLayoutClick(e){
+    const button=e.target.closest('button[data-layout]');
+    if(!button || button.disabled || !canEditSelection())return;
+    arrangeSelection(button.dataset.layout);
+    if(e.currentTarget===$('layoutMenu'))closeLayoutMenu();
+    else els.propertiesPanel.querySelector(`[data-layout="${button.dataset.layout}"]`)?.focus({preventScroll:true});
+  }
+
+  function arrangeSelection(action){
+    const items=layoutItems();
+    if(items.length<2)return;
+    const layout=beginLayout(items);
+    const error=layout.apply(action);
+    if(error)showToast(error);
+    else if(layout.changed()){
+      pushHistory('arrange selection');
+      renderAll();
     }
-    pushHistory('align'); renderAll();
-  }
-
-  function distributeH(){
-    const selected = state.components.filter(c => state.ui.selectedComponentIds.includes(c.id)).sort((a,b)=>a.x-b.x);
-    if(selected.length < 3) return showToast('Select at least three components');
-    const firstCenter = selected[0].x + selected[0].width / 2;
-    const lastCenter = selected[selected.length-1].x + selected[selected.length-1].width / 2;
-    const step = (lastCenter - firstCenter) / (selected.length - 1);
-    selected.forEach((c, i) => c.x = Math.round(firstCenter + step*i - c.width / 2));
-    pushHistory('distribute'); renderAll();
-  }
-
-  function distributeV(){
-    const selected = state.components.filter(c => state.ui.selectedComponentIds.includes(c.id)).sort((a,b)=>a.y-b.y);
-    if(selected.length < 3) return showToast('Select at least three components');
-    const firstCenter = selected[0].y + selected[0].height / 2;
-    const lastCenter = selected[selected.length-1].y + selected[selected.length-1].height / 2;
-    const step = (lastCenter - firstCenter) / (selected.length - 1);
-    selected.forEach((c, i) => c.y = Math.round(firstCenter + step*i - c.height / 2));
-    pushHistory('distribute'); renderAll();
   }
 
   function bringToFront(){
@@ -2849,7 +3062,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
       if(!/^image\/(png|jpeg|jpg|gif|svg\+xml|webp)$/.test(file.type)) return showToast('Unsupported image format');
       const reader = new FileReader();
       reader.onload = () => {
-        if(session !== flowEditorOriginalAll || findFlow(flowId) !== flow) return;
+        if(state.ui.presentationMode || session !== flowEditorOriginalAll || findFlow(flowId) !== flow) return;
         flow.processingImageDataUrl = reader.result;
         pushHistory('upload image');
         renderAll();
@@ -2860,15 +3073,17 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     input.click();
   }
 
-  function startConnectionFromSource(componentId, portId){
+  function startConnectionFromSource(componentId, portId=null){
     lastComponentClick = null;
     const component = findComponent(componentId);
     if(!canConnect(component) || state.ui.presentationMode) return false;
     connectSourceId = componentId;
-    connectSourcePortId = portId || nearestPortId(component, center(component));
+    // The toolbar has no directional handle. Leave the port automatic until
+    // a destination is chosen, just as in the connection editor.
+    connectSourcePortId = portId;
     placement = null;
     connectChosenStyle = state.settings.defaultConnectionStyle || 'straight';
-    connectPreviewPoint = portPosition(component, connectSourcePortId);
+    connectPreviewPoint = portId ? portPosition(component,portId) : null;
     state.settings.activeCanvasMode = 'connect';
     state.ui.selectedComponentIds = [componentId];
     state.ui.selectedFlowId = null;
@@ -2890,11 +3105,25 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     return true;
   }
 
+  function geometryDrag(){
+    return drag?.type==='move' || drag?.type==='resize';
+  }
+
   function onSvgPointerDown(e){
+    if(geometryDrag())return;
     closeContextMenu();
     if(e.button !== 0 && e.button !== 1 && e.button !== 2) return;
     const target = e.target;
     const world = screenToWorld(e);
+
+    if(painter && e.button===0 && !spaceDown){
+      const component=findComponent(componentIdFromTarget(target));
+      const flow=findFlow(flowIdFromTarget(target));
+      e.preventDefault();
+      if(component||flow)pasteFormat(component?[component]:[],flow);
+      else setPainter(null);
+      return;
+    }
 
     if(state.ui.presentationMode || state.settings.activeCanvasMode === 'pan' || e.button === 1 || e.button === 2 || (e.spaceKeyTempPan === true)){
       drag = { type:'pan', startX:e.clientX, startY:e.clientY, panX:state.settings.panX, panY:state.settings.panY };
@@ -2987,6 +3216,12 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
       return;
     }
 
+    if(connectSourceId && !connectSourcePortId){
+      e.preventDefault();
+      openConnectedPicker(world);
+      return;
+    }
+
     if(state.settings.activeCanvasMode === 'connect'){
       const cid = connectionComponentId;
       if(cid){
@@ -3002,8 +3237,15 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     }
 
     if(target.classList.contains('resizeHandle')){
-      const c = findComponent(target.dataset.id);
-      drag = { type:'resize', id:c.id, handle:target.dataset.handle, startWorld:world, original:JSON.parse(JSON.stringify(c)) };
+      const handle=target.dataset.handle;
+      const items=layoutItems();
+      // Single-package handles resize just the container. A shared frame
+      // includes its contents, as in the multi-selection layout commands.
+      const members=target.closest('.selectionFrame')?selectionMembers():new Set([target.dataset.id]);
+      const layout=selectionLayout.begin(items,state.components,state.messageFlows,members);
+      drag={type:'resize',handle,pointerId:e.pointerId,startWorld:world,layoutItems:items,layout,members};
+      floatingToolbar.hide();
+      e.preventDefault();
       els.svg.setPointerCapture(e.pointerId);
       e.stopPropagation();
       return;
@@ -3025,7 +3267,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
         const baseIds = isSelectedComponent(cid) ? [...state.ui.selectedComponentIds] : [cid];
         // A modifier click toggles selection; only crossing the drag threshold copies.
         drag = {
-          type:'move', startWorld:world, originals:[], pendingCopyIds:baseIds,
+          type:'move', pointerId:e.pointerId, startWorld:world, pendingCopyIds:baseIds,
           previousSelection:[...state.ui.selectedComponentIds], previousFlow:state.ui.selectedFlowId,
           modifiedClick:true, clickComponentId:cid, moved:false,
           startClientX:e.clientX, startClientY:e.clientY
@@ -3036,12 +3278,11 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
       }
       if(!isSelectedComponent(cid)) selectComponent(cid, e.shiftKey || e.ctrlKey || e.metaKey);
       else if(e.shiftKey || e.ctrlKey || e.metaKey) selectComponent(cid, true);
-      const selectedOriginals = expandMoveOriginalsForPackages(state.components.filter(c => state.ui.selectedComponentIds.includes(c.id)).map(c => JSON.parse(JSON.stringify(c))));
+      const members=selectionMembers();
       drag = {
-        type:'move',
+        type:'move',pointerId:e.pointerId,members,
         startWorld:world,
-        originals:selectedOriginals,
-        flowControlOriginals:flowControlOriginalsForComponentMove(selectedOriginals),
+        movement:beginMove(members,cid),
         clickComponentId:cid,
         modifiedClick:e.shiftKey || e.ctrlKey || e.metaKey,
         moved:false,
@@ -3060,34 +3301,40 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
   }
 
   function beginComponentCopyDrag(){
-    const copyIds = elements.descendants(drag.pendingCopyIds,state.components,true);
-    const idMap = new Map();
-    const copies = state.components.filter(c => copyIds.has(c.id)).map(c => {
-      const copy = JSON.parse(JSON.stringify(c));
-      copy.id = id('cmp'); copy.zIndex = nextZ() + idMap.size;
-      idMap.set(c.id,copy.id);
-      return copy;
-    });
-    const flowCopies = orderedFlows().filter(f => idMap.has(f.sourceComponentId) && idMap.has(f.targetComponentId)).map(f => ({
-      ...JSON.parse(JSON.stringify(f)), id:id('flow'),
-      sourceComponentId:idMap.get(f.sourceComponentId), targetComponentId:idMap.get(f.targetComponentId)
-    }));
-    remapAttachments(copies,idMap);
-    const existingFlows = orderedFlows();
-    state.components.push(...copies);
-    state.messageFlows.push(...flowCopies);
-    renumberFlows([...existingFlows,...flowCopies]);
-    state.ui.selectedComponentIds = copies.map(c => c.id);
-    state.ui.selectedFlowId = null;
-    drag.originals = JSON.parse(JSON.stringify(copies));
-    drag.flowControlOriginals = flowControlOriginalsForComponentMove(drag.originals);
-    drag.copyDrag = true;
-    drag.copiedComponentIds = copies.map(c => c.id);
-    drag.copiedFlowIds = flowCopies.map(f => f.id);
+    const {repeat,idMap,flowCopies}=cloneSelection(selectionMembers(drag.pendingCopyIds),false);
+    drag.movement=beginMove(repeat.ids,idMap.get(drag.clickComponentId));
+    drag.members=repeat.ids;
+    drag.copyDrag=repeat;
+    drag.copiedFlowIds=flowCopies.map(f=>f.id);
     delete drag.pendingCopyIds;
   }
 
+  function previewGeometry(dx,dy,free){
+    if(!drag.preview){
+      drag.layoutItems ||= layoutItems();
+      if(state.settings.smartGuides && !animation.running && drag.layoutItems.length){
+        const frame=drag.layout?.frame || selectionLayout.bounds(drag.layoutItems);
+        drag.matcher=smartGuides.begin(frame,state.components,drag.members,drag.handle,state.settings.zoom);
+      }
+    }
+    drag.preview={dx,dy,free};
+    // Recompute from the original geometry on every change of Alt, even
+    // when the pointer is stationary. Never snap an already adjusted value.
+    const adjust=free ? value=>value : drag.matcher?.snapper(dx,dy,snap) || snap;
+    if(drag.layout){
+      drag.layout.resize(drag.handle,dx,dy,adjust);
+      const dimensions=els.propertiesPanel.querySelector('.sizeReference span:last-child');
+      if(dimensions)dimensions.textContent=layoutControls.dimensions(drag.layoutItems[0]);
+    }else{
+      drag.movement.move(dx,dy,{snap:adjust});
+    }
+    drag.guides=!free && drag.matcher ? drag.matcher.describe(selectionLayout.bounds(drag.layoutItems)) : [];
+    renderCanvas();
+    if(drag.type==='move')updateStatus();
+  }
+
   function onSvgPointerMove(e){
+    if(geometryDrag() && drag.pointerId!==e.pointerId)return;
     const world = screenToWorld(e);
     if(connectedDraft)return;
     if(placement && !drag){
@@ -3138,44 +3385,16 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
       updateStatus();
       return;
     }
-    if(drag.type === 'move'){
-      const dx = world.x - drag.startWorld.x, dy = world.y - drag.startWorld.y;
-      if(Math.hypot(e.clientX - drag.startClientX, e.clientY - drag.startClientY) > 4) drag.moved = true;
-      if(!drag.moved) return;
-      if(drag.pendingCopyIds) beginComponentCopyDrag();
-      drag.originals.forEach(orig => {
-        const c = findComponent(orig.id);
-        if(c){
-          if(elements.attached(c.shape)){
-            if(!drag.originals.some(o=>o.id===c.ownerId)){
-              const a=elements.boundary(findComponent(c.ownerId),{x:orig.x+orig.width/2+dx,y:orig.y+orig.height/2+dy});
-              c.attachment={side:a.side,ratio:a.ratio};
-            }
-          }else{c.x=snap(orig.x+dx);c.y=snap(orig.y+dy);}
-        }
-      });
-      (drag.flowControlOriginals || []).forEach(orig => {
-        const flow = findFlow(orig.id);
-        if(flow && orig.controlPoint){
-          flow.controlPoint = { x: orig.controlPoint.x + dx, y: orig.controlPoint.y + dy };
-        }
-      });
-      renderCanvas(); updateStatus();
+    if(geometryDrag()){
+      if(drag.type==='move'){
+        if(Math.hypot(e.clientX-drag.startClientX,e.clientY-drag.startClientY)>4)drag.moved=true;
+        if(!drag.moved)return;
+        if(drag.pendingCopyIds)beginComponentCopyDrag();
+      }
+      previewGeometry(world.x-drag.startWorld.x,world.y-drag.startWorld.y,e.altKey);
       return;
     }
-    if(drag.type === 'resize'){
-      const c = findComponent(drag.id), o = drag.original;
-      if(!c) return;
-      const dx = world.x - drag.startWorld.x, dy = world.y - drag.startWorld.y;
-      let x=o.x, y=o.y, w=o.width, h=o.height;
-      if(drag.handle.includes('e')) w = o.width + dx;
-      if(drag.handle.includes('s')) h = o.height + dy;
-      if(drag.handle.includes('w')) { x = o.x + dx; w = o.width - dx; }
-      if(drag.handle.includes('n')) { y = o.y + dy; h = o.height - dy; }
-      c.x = snap(x); c.y = snap(y); c.width = Math.max(c.shape.startsWith('uml')?130:60, snap(w)); c.height = Math.max(c.shape.startsWith('uml')?80:44, snap(h));
-      renderCanvas();
-      return;
-    }
+
     if(drag.type === 'selectBox'){
       drag.currentWorld = world;
       renderCanvas();
@@ -3187,24 +3406,21 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     if(!cancelled || !['move','resize'].includes(cancelled.type)) return false;
     drag=null;
     if(cancelled.copyDrag){
-      const ids=new Set(cancelled.copiedComponentIds);
-      state.components=state.components.filter(c=>!ids.has(c.id));
+      state.components=state.components.filter(c=>!cancelled.copyDrag.ids.has(c.id));
       state.messageFlows=state.messageFlows.filter(f=>!cancelled.copiedFlowIds.includes(f.id));
       state.ui.selectedComponentIds = cancelled.previousSelection;
       state.ui.selectedFlowId = cancelled.previousFlow;
+    }else if(cancelled.type==='resize'){
+      cancelled.layout.cancel();
     }else{
-      for(const original of cancelled.originals || [cancelled.original]){
-        const c=findComponent(original.id);if(c)Object.assign(c,original);
-      }
-      for(const original of cancelled.flowControlOriginals || []){
-        const f=findFlow(original.id);if(f)f.controlPoint={...original.controlPoint};
-      }
+      cancelled.movement?.cancel();
     }
-    saveLocal(true);renderAll();return true;
+    renderAll();return true;
   }
 
   function onSvgPointerUp(e){
     if(!drag) return;
+    if(geometryDrag() && drag.pointerId!==e.pointerId)return;
     if(e.type === 'pointercancel' && cancelGeometryDrag()) return;
     const finishedDrag = drag;
     if(finishedDrag.type === 'label'){
@@ -3262,7 +3478,8 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
           return;
         }
       }else lastComponentClick = null;
-      if(finishedDrag.moved) pushHistory(finishedDrag.copyDrag ? 'copy by ctrl-drag' : 'move');
+      if(finishedDrag.copyDrag)repeatCopy=finishedDrag.copyDrag;
+      if(finishedDrag.copyDrag || finishedDrag.movement.changed())pushHistory(finishedDrag.copyDrag?'copy by ctrl-drag':'move');
       renderAll();
       return;
     }
@@ -3286,7 +3503,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
 
     drag = null;
     if(finishedDrag.type === 'resize'){
-      pushHistory('resize');
+      if(finishedDrag.layout.changed())pushHistory('resize');
     }else if(finishedDrag.type === 'pan'){
       saveLocal(true);
     }else if(finishedDrag.type === 'selectBox'){
@@ -3334,6 +3551,9 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
         .filter(item=>item.d<=margin).sort((a,b)=>a.d-b.d)[0]?.c;
     }
     if(!target)return null;
+    if(source && !connectSourcePortId){
+      return {componentId:target.id,portId:source===target?null:bestPortToward(target,source)};
+    }
     const toward=source?portPosition(source,connectSourcePortId):world;
     return {componentId:target.id,portId:nearestPortId(target,toward)};
   }
@@ -3347,7 +3567,12 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
 
   function selectByBox(a,b){
     const box = { x:Math.min(a.x,b.x), y:Math.min(a.y,b.y), x2:Math.max(a.x,b.x), y2:Math.max(a.y,b.y) };
-    state.ui.selectedComponentIds = state.components.filter(c => c.x < box.x2 && c.x+c.width > box.x && c.y < box.y2 && c.y+c.height > box.y).map(c => c.id);
+    selectComponents(state.components.filter(c => c.x < box.x2 && c.x+c.width > box.x && c.y < box.y2 && c.y+c.height > box.y));
+  }
+
+  function selectComponents(components){
+    state.ui.selectedComponentIds=components.map(c=>c.id);
+    if(components.length>1)sidebarTab='properties';
     state.ui.selectedFlowId = null;
   }
 
@@ -3398,7 +3623,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
   }
 
   function onSvgDblClick(e){
-    if(inlineEditor || state.ui.presentationMode || placement || connectSourceId || portFromTarget(e.target)) return;
+    if(painter || inlineEditor || state.ui.presentationMode || placement || connectSourceId || portFromTarget(e.target)) return;
     // Selection repaints SVG children between clicks. Hit-test the current node
     // because the browser may dispatch the double-click on their SVG ancestor.
     const target = document.elementFromPoint(e.clientX, e.clientY) || e.target;
@@ -3416,16 +3641,129 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
   function onWheel(e){
     if(e.ctrlKey || e.metaKey){
       e.preventDefault();
+      if(geometryDrag())return;
       const factor = e.deltaY < 0 ? 1.08 : 0.925;
       setZoom(state.settings.zoom * factor, {x:e.clientX, y:e.clientY});
     }
   }
 
   let spaceDown = false;
+  const arrowSteps=new Map([
+    ['ArrowLeft',[-1,0]],['ArrowRight',[1,0]],['ArrowUp',[0,-1]],['ArrowDown',[0,1]]
+  ]);
+  function canEditSelection(){
+    return state.ui.selectedComponentIds.length>0 && !state.ui.presentationMode &&
+      !animation.running && !drag && !placement && !connectSourceId && !spaceDown;
+  }
+
+  function nudgeSelection(e){
+    if(!nudge){
+      nudge={movement:beginMove(selectionMembers()),dx:0,dy:0,keys:new Set()};
+      lastComponentClick=null;
+    }
+    const [dx,dy]=arrowSteps.get(e.key), amount=e.shiftKey?10:1;
+    nudge.keys.add(e.key);
+    nudge.dx+=dx*amount;
+    nudge.dy+=dy*amount;
+    nudge.movement.move(nudge.dx,nudge.dy);
+    renderCanvas();
+  }
+
+  function finishNudge(cancel=false){
+    if(!nudge)return;
+    const {movement}=nudge;
+    nudge=null;
+    if(cancel){
+      movement.cancel();
+      renderCanvas();
+    }else if(movement.changed()){
+      pushHistory('move selection');
+      renderToolbarState();
+      if(selectedComponent()?.attachment){renderProperties();associateLabels(els.propertiesPanel);}
+    }
+  }
+
+  function handleEditingShortcut(e){
+    if(e.defaultPrevented || e.isComposing || e.altKey || library?.isOpen() ||
+      appearance?.isOpen() || flowReorder?.active() || drag || placement || connectSourceId || spaceDown) return false;
+    const mod=e.ctrlKey||e.metaKey;
+    if(mod && e.shiftKey && ['c','v'].includes(e.key.toLowerCase())){
+      e.preventDefault();
+      if(!e.repeat && !animation.running){
+        if(e.key.toLowerCase()==='c')copyFormat();
+        else pasteFormat(selectedComponents(),selectedFlow());
+      }
+      return true;
+    }
+    if(!mod && e.key==='?'){
+      e.preventDefault();
+      closeContextMenu();
+      if(!e.repeat)shortcuts.open();
+      return true;
+    }
+    if(!canEditSelection())return false;
+    if(mod && !e.shiftKey && e.key.toLowerCase()==='d'){
+      e.preventDefault();
+      if(!e.repeat)duplicateSelection();
+      return true;
+    }
+    const canvasFocus=e.target===document.body || e.target===els.svg || e.target.matches?.('.componentGroup.selected');
+    if(!mod && arrowSteps.has(e.key) && canvasFocus){
+      e.preventDefault();
+      if(nudge || !e.repeat)nudgeSelection(e);
+      return true;
+    }
+    return false;
+  }
+  function handleZoomShortcut(e){
+    if(!e.ctrlKey && !e.metaKey) return false;
+    if(e.key === '+' || e.key === '=') setZoom(state.settings.zoom * 1.12);
+    else if(e.key === '-') setZoom(state.settings.zoom / 1.12);
+    else if(e.key === '0') resetZoom();
+    else return false;
+    e.preventDefault();
+    return true;
+  }
+
+  function onPresentationKeyDown(e){
+    if(e.key === 'Escape'){
+      e.preventDefault();
+      if(document.fullscreenElement) void document.exitFullscreen().catch(()=>{});
+      else togglePresentation(false);
+      return;
+    }
+    if(isTextEditing() || handleZoomShortcut(e)) return;
+    if(e.code === 'Space' && !e.target.closest?.('button,summary,a')){
+      e.preventDefault();
+      if(!e.repeat) pauseResume();
+    }else if(e.key === 'ArrowRight' || e.key === 'ArrowLeft'){
+      e.preventDefault();
+      moveMessage(e.key === 'ArrowRight' ? 1 : -1);
+    }else if(e.key === 'Delete' || e.key === 'Backspace' ||
+      ((e.ctrlKey || e.metaKey) && ['a','c','d','x','v','s','z','y'].includes(e.key.toLowerCase()))){
+      e.preventDefault();
+    }
+  }
+
   function onKeyDown(e){
-    if(exportDialog?.isOpen()) return;
+    if(exportDialog?.isOpen() || shortcuts.isOpen()) return;
     if(connectedPicker?.isOpen())return;
+    if(state.ui.presentationMode) return onPresentationKeyDown(e);
+    if(e.key==='Escape' && painter){
+      e.preventDefault();setPainter(null);els.svg.focus({preventScroll:true});return;
+    }
+    if(painter && (['Delete','Backspace','?'].includes(e.key) ||
+       (e.ctrlKey || e.metaKey) && ['a','c','d','v','x','y','z'].includes(e.key.toLowerCase())))setPainter(null);
     if(e.key === 'Escape' && cancelGeometryDrag()){e.preventDefault();return;}
+    if(geometryDrag()){
+      if(e.key==='Alt' && drag.preview && !drag.preview.free)previewGeometry(drag.preview.dx,drag.preview.dy,true);
+      e.preventDefault();return;
+    }
+    if(e.key==='Escape' && $('selectionTools').open){
+      e.preventDefault();
+      closeLayoutMenu();
+      return;
+    }
     if(els.flowEditorModal?.classList.contains('open')){
       if(e.key === 'Escape'){ e.preventDefault(); closeFlowEditor('cancel'); }
       if(e.key === 'Tab'){
@@ -3444,7 +3782,8 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
       drag = null; saveLocal(true); renderAll(); return;
     }
     if(e.key === 'Escape' && library?.isOpen()){ e.preventDefault(); library.close(true); return; }
-    if(isTextEditing()) return;
+    if(isTextEditing() || handleZoomShortcut(e)) return;
+    if(handleEditingShortcut(e))return;
     const focusedLabel = e.target.closest?.('.flowLabelGroup');
     if(focusedLabel && !e.ctrlKey && !e.metaKey && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter'].includes(e.key)){
       e.preventDefault();
@@ -3493,32 +3832,30 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     const mod = e.ctrlKey || e.metaKey;
     if(e.code === 'Space' && !spaceDown){
       spaceDown = true;
-      if(state.ui.presentationMode){ e.preventDefault(); pauseResume(); }
-      else { e.preventDefault(); state.settings._previousMode = state.settings.activeCanvasMode; state.settings.activeCanvasMode = 'pan'; renderAll(); }
+      e.preventDefault(); state.settings._previousMode = state.settings.activeCanvasMode; state.settings.activeCanvasMode = 'pan'; renderAll();
       return;
     }
     if(mod && e.key.toLowerCase() === 'z' && !e.shiftKey){ e.preventDefault(); undo(); }
     else if((mod && e.key.toLowerCase() === 'y') || (mod && e.shiftKey && e.key.toLowerCase() === 'z')){ e.preventDefault(); redo(); }
-    else if(mod && e.key.toLowerCase() === 'c'){ e.preventDefault(); copySelection(false); }
+    else if(mod && !e.shiftKey && e.key.toLowerCase() === 'c'){ e.preventDefault(); copySelection(false); }
     else if(mod && e.key.toLowerCase() === 'x'){ e.preventDefault(); copySelection(true); }
-    else if(mod && e.key.toLowerCase() === 'v'){ e.preventDefault(); pasteSelection(); }
-    else if(mod && e.key.toLowerCase() === 'a'){ e.preventDefault(); state.ui.selectedComponentIds = state.components.map(c => c.id); state.ui.selectedFlowId = null; renderAll(); }
+    else if(mod && !e.shiftKey && e.key.toLowerCase() === 'v'){ e.preventDefault(); pasteSelection(); }
+    else if(mod && e.key.toLowerCase() === 'a'){ e.preventDefault(); selectComponents(state.components); renderAll(); }
     else if(mod && e.key.toLowerCase() === 's'){ e.preventDefault(); saveLocal(false); }
-    else if(mod && (e.key === '+' || e.key === '=')){ e.preventDefault(); setZoom(state.settings.zoom * 1.12); }
-    else if(mod && e.key === '-'){ e.preventDefault(); setZoom(state.settings.zoom / 1.12); }
-    else if(mod && e.key === '0'){ e.preventDefault(); resetZoom(); }
     else if(e.key === 'Delete' || e.key === 'Backspace'){ e.preventDefault(); deleteSelection(); }
     else if(e.key === 'Escape'){
       e.preventDefault();
-      if(state.ui.presentationMode && document.fullscreenElement) void document.exitFullscreen().catch(()=>{});
-      else if(state.ui.presentationMode) togglePresentation(false);
-      else { if(drag?.type === 'connection') drag = null; resetConnectionDraft(false); clearSelection(); renderAll(); }
+      if(drag?.type === 'connection') drag = null;
+      resetConnectionDraft(false); clearSelection(); renderAll();
     }
-    else if(e.key === 'ArrowRight' && state.ui.presentationMode){ e.preventDefault(); moveMessage(1); }
-    else if(e.key === 'ArrowLeft' && state.ui.presentationMode){ e.preventDefault(); moveMessage(-1); }
   }
 
   function onKeyUp(e){
+    if(e.key==='Alt' && drag?.preview?.free){
+      e.preventDefault();
+      previewGeometry(drag.preview.dx,drag.preview.dy,false);
+    }
+    if(nudge && nudge.keys.delete(e.key) && !nudge.keys.size)finishNudge();
     if(e.code === 'Space' && spaceDown){
       spaceDown = false;
       if(!state.ui.presentationMode && state.settings._previousMode){
@@ -3535,6 +3872,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
   }
 
   function onContextMenu(e){
+    if(state.ui.presentationMode) return;
     const cid = componentIdFromTarget(e.target);
     const fid = flowIdFromTarget(e.target);
     if(!cid && !fid) return;
@@ -3542,13 +3880,13 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     if(cid && !isSelectedComponent(cid)) selectComponent(cid, false);
     if(fid) selectFlow(fid);
     $('contextConnectionStyles').hidden = !fid;
-    els.contextMenu.style.display = 'block';
+    els.contextMenu.classList.add('open');
     els.contextMenu.style.left = `${e.clientX}px`;
     els.contextMenu.style.top = `${e.clientY}px`;
     renderAll();
   }
 
-  function closeContextMenu(){ els.contextMenu.style.display = 'none'; }
+  function closeContextMenu(){ els.contextMenu.classList.remove('open'); }
 
   function applyConnectionStyle(style, flow=selectedFlow()){
     if(!['straight','arc','angular'].includes(style)) return;
@@ -3565,6 +3903,15 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
   function togglePresentation(force){
     const next = typeof force === 'boolean' ? force : !state.ui.presentationMode;
     if(next === state.ui.presentationMode) return;
+    if(next){
+      if(drag || flowEditorOriginalAll) return;
+      closeContextMenu();
+      closeInlineEditor(true);
+      appearance?.close();
+      onFlowDragEnd();
+      spaceDown = false;
+      delete state.settings._previousMode;
+    }
     const selectedIndex = currentMessageIndex();
     state.ui.presentationMode = next;
     if(state.ui.presentationMode){
@@ -3620,13 +3967,23 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     $('redoBtn').addEventListener('click', redo);
     $('copyBtn').addEventListener('click', () => copySelection(false));
     $('pasteBtn').addEventListener('click', pasteSelection);
+    $('duplicateBtn').addEventListener('click', () => duplicateSelection());
+    shortcuts=globalThis.MessageFlowShortcuts.create($('shortcutsBtn'));
     $('deleteBtn').addEventListener('click', deleteSelection);
     $('zoomInBtn').addEventListener('click', () => setZoom(state.settings.zoom * 1.15));
     $('zoomOutBtn').addEventListener('click', () => setZoom(state.settings.zoom / 1.15));
     $('resetZoomBtn').addEventListener('click', resetZoom);
     $('fitBtn').addEventListener('click', fitToScreen);
     $('gridBtn').addEventListener('click', () => { state.settings.showGrid = !state.settings.showGrid; saveLocal(true); renderAll(); });
-    $('snapBtn').addEventListener('click', () => { state.settings.snapToGrid = !state.settings.snapToGrid; saveLocal(true); renderAll(); });
+    for(const [button,setting] of [[els.snapBtn,'snapToGrid'],[els.smartGuidesBtn,'smartGuides']]){
+      button.addEventListener('click',()=>{
+        state.settings[setting]=!state.settings[setting];
+        // Undoing the next drag should retain the snapping choices it used.
+        history[historyIndex].settings[setting]=state.settings[setting];
+        saveLocal(true);
+        renderToolbarState();
+      });
+    }
     $('focusFlowBtn').addEventListener('click', () => { state.settings.focusSelectedFlow = !state.settings.focusSelectedFlow; saveLocal(true); renderAll(); });
     $('startBtn').addEventListener('click', pauseResume);
     $('loopAnimation').addEventListener('change', e => { state.settings.loopAnimation = e.target.checked; saveLocal(true); });
@@ -3690,16 +4047,22 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     $('exportVisualBtn').addEventListener('click',openExport);
     $('exportPresentationBtn').addEventListener('click',openExport);
     $('recoveryBtn').addEventListener('click', () => downloadBlob(autosave.recoveryText() || '', 'message-flow-recovery.json', 'application/json'));
-    $('retrySaveBtn').addEventListener('click', () => {
-      try{ autosave.resume(snapshot()); saveError = ''; }
-      catch(err){ saveError = err.message; }
-      renderSaveStatus();
+    $('retrySaveBtn').addEventListener('click', () => saveLocal(true, true));
+    $('exportChangesBtn').addEventListener('click', exportJson);
+    $('reloadLatestBtn').addEventListener('click', () => window.location.reload());
+    window.addEventListener('storage', e => {
+      if(e.key === STORAGE_KEY || e.key === null) checkSavedDiagram();
     });
+    window.addEventListener('pageshow', checkSavedDiagram);
+    window.addEventListener('focus', checkSavedDiagram);
     $('validateBtn').addEventListener('click', () => validateFlow(true));
-    $('alignHorizontalToolbarBtn')?.addEventListener('click', () => align('horizontal'));
-    $('alignVerticalToolbarBtn')?.addEventListener('click', () => align('vertical'));
-    $('distributeHToolbarBtn')?.addEventListener('click', distributeH);
-    $('distributeVToolbarBtn')?.addEventListener('click', distributeV);
+    $('selectionTools').addEventListener('toggle',()=>{
+      if($('selectionTools').open)renderLayoutMenu();
+      else $('layoutMenu').replaceChildren();
+    });
+    $('layoutMenu').addEventListener('click',onLayoutClick);
+    els.propertiesPanel.addEventListener('click',onLayoutClick);
+
     els.closePanelBtn.addEventListener('click', () => {
       if(state.ui.presentationMode){togglePresentationPanel();return;}
       state.settings.flowPanelOpen = !state.settings.flowPanelOpen;
@@ -3730,6 +4093,9 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     els.svg.addEventListener('pointermove', onSvgPointerMove);
     els.svg.addEventListener('pointerup', onSvgPointerUp);
     els.svg.addEventListener('pointercancel', onSvgPointerUp);
+    els.svg.addEventListener('lostpointercapture',e=>{
+      if(geometryDrag() && drag.pointerId===e.pointerId)cancelGeometryDrag();
+    });
     els.svg.addEventListener('pointerleave', () => { if(placement && !drag){ placement.point = null; renderPlacementPreview(); } });
     els.svg.addEventListener('dragover', e => {
       if(!placement) return;
@@ -3757,21 +4123,76 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
         }
       });
     });
+    // Finish a held movement before another command, even when a control
+    // handles that command itself or focus leaves the browser before keyup.
+    document.addEventListener('keydown',e=>{
+      if(!nudge || e.key==='Shift' || arrowSteps.has(e.key))return;
+      if(e.key==='Escape'){
+        e.preventDefault();
+        e.stopPropagation();
+        finishNudge(true);
+      }else finishNudge();
+    },true);
+    document.addEventListener('pointerdown',()=>finishNudge(),true);
+    window.addEventListener('blur',()=>{
+      finishNudge();
+      if(geometryDrag())cancelGeometryDrag();
+    });
+    window.addEventListener('pagehide',()=>finishNudge());
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('keyup', onKeyUp);
     window.addEventListener('resize', () => {renderAll();queuePresentationFit();});
     new ResizeObserver(queuePresentationFit).observe(els.svg);
 
     setupAppearance();
-    flowReorder=globalThis.MessageFlowReorder.create({list:els.flowList,commit:(ids,id)=>{renumberFlows(ids.map(findFlow));selectFlow(id);pushHistory('reorder flows');renderAll();focusFlowGrip(id);showToast('Step order updated');},cancelled:(id,cancel)=>{renderFlowPanel(true);focusFlowGrip(id);if(cancel)showToast('Move cancelled');}});
-    els.flowList.addEventListener('dblclick',e=>{const row=e.target.closest('.flowItem');if(row&&!e.target.closest('button,input,select,textarea'))openFlowEditor(row.dataset.flowId);});
-    els.flowList.addEventListener('click', onFlowListClick);
-    els.flowList.addEventListener('keydown',e=>{
-      const item=e.target.closest('.flowItem');
-      if(item&&e.target.matches('.flowDragHandle')&&e.altKey&&['ArrowUp','ArrowDown'].includes(e.key)){
-        e.preventDefault();e.stopPropagation();moveFlowInList(item.dataset.flowId,e.key==='ArrowUp'?-1:1);
+    floatingToolbar=globalThis.MessageFlowSelectionToolbar.create({
+      bar:$('selectionToolbar'),panel:$('selectionPopover'),canvas:els.canvasWrap,appearance,
+      layout:section=>layoutControls.html(layoutItems(),escapeHtml,false,section),
+      command:selectionAction
+    });
+    document.addEventListener('pointerdown',e=>{
+      if(!painter)return;
+      if(e.button===0 && (els.svg.contains(e.target) || e.target.closest('[data-tool="paint"]') ||
+        e.target.closest('[data-action]')?.dataset.action==='select-flow'))return;
+      setPainter(null);
+    },true);
+    document.addEventListener('focusin',e=>{
+      if(painter && !els.svg.contains(e.target) && !e.target.closest('[data-tool="paint"]'))setPainter(null);
+    });
+    flowPanel=globalThis.MessageFlowPanel.create({
+      pane:$('flowPane'),escape:escapeHtml,insert:insertStep,
+      refresh:()=>{renderFlowPanel();renderPlaybackProgress();}
+    });
+    flowReorder=globalThis.MessageFlowReorder.create({
+      list:els.flowList,
+      commit:(ids,id,group)=>{
+        const byId=new Map(state.messageFlows.map(flow=>[flow.id,flow]));
+        if(flowPanel.locked() || ids.length!==byId.size || !ids.every(key=>byId.has(key)))return renderFlowPanel();
+        commitStepOrder(ids.map(key=>byId.get(key)),id,group);
+      },
+      cancelled:(id,cancel,group)=>{
+        renderFlowPanel();renderPlaybackProgress();
+        focusFlowGrip(id,group);
+        if(cancel)showToast('Move cancelled');
       }
     });
+    els.flowList.addEventListener('dblclick',e=>{
+      const row=e.target.closest('.flowItem');
+      if(row && !painter && !e.target.closest('button,input,select,textarea'))openFlowEditor(row.dataset.flowId);
+    });
+    els.flowList.addEventListener('click', onFlowListClick);
+    els.flowList.addEventListener('keydown',e=>{
+      const grip=e.target.closest('.flowDragHandle,.flowGroupGrip');
+      if(!grip || grip.disabled || !e.altKey || !['ArrowUp','ArrowDown'].includes(e.key))return;
+      e.preventDefault();e.stopPropagation();
+      const direction=e.key==='ArrowUp'?-1:1;
+      if(grip.matches('.flowGroupGrip')){
+        const key=grip.closest('.parallelGroup').dataset.groupId;
+        const next=panelSteps.moveGroup(motion.groups(state.messageFlows),key,direction);
+        if(next)commitStepOrder(next,key,true);
+      }else moveFlowInList(grip.closest('.flowItem').dataset.flowId,direction);
+    });
+
     els.flowEditorModal.addEventListener('click', onFlowEditorClick);
     els.flowEditorBody.addEventListener('input', onFlowEditorInput);
     els.flowEditorBody.addEventListener('change', onFlowEditorInput);
@@ -3808,6 +4229,7 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
     const flowId = item.dataset.flowId;
     if(e.target.matches('input,textarea,select,label')) return;
     const action = e.target.closest('[data-action]')?.dataset.action;
+    if(painter && action==='select-flow')return pasteFormat([],findFlow(flowId));
     if(action === 'reset-label') return resetLabel(flowId);
     if(action === 'start-here') return startAnimation(animationGroups().findIndex(group => group.flows.some(f => f.id === flowId)));
     if(action === 'drag-flow'){
@@ -3835,36 +4257,40 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
       e.stopPropagation();
       const flow = findFlow(flowId);
       if(!flow) return;
-      flow.hiddenInDrawingMode = !flow.hiddenInDrawingMode;
-      selectFlow(flow.id);
-      pushHistory(flow.hiddenInDrawingMode ? 'hide connector in drawing mode' : 'show connector in drawing mode');
-      renderAll();
-      showToast(flow.hiddenInDrawingMode ? 'Connector hidden in drawing mode' : 'Connector shown in drawing mode');
-      return;
+      return toggleConnectorVisibility(flow);
     }
+
+    if(action==='duplicate-flow')return duplicateStep(flowId);
     if(action === 'edit-flow') return openFlowEditor(flowId);
     selectFlow(flowId); renderToolbarState(); renderCanvas(); renderProperties(); associateLabels(els.propertiesPanel); updateStatus();
     els.flowList.querySelectorAll('.flowItem').forEach(row=>row.classList.toggle('selected',row.dataset.flowId===flowId));
   }
 
   function moveFlowInList(flowId, direction){
-    const flows = orderedFlows();
-    const from = flows.findIndex(f => f.id === flowId);
-    const to = from + direction;
-    if(from < 0 || to < 0 || to >= flows.length) return;
-    const [moved] = flows.splice(from, 1);
-    flows.splice(to, 0, moved);
-    renumberFlows(flows);
-    selectFlow(flowId);
-    pushHistory('reorder flows'); renderAll();
-    const row = Array.from(els.flowList.querySelectorAll('.flowItem')).find(item => item.dataset.flowId === flowId);
-    row?.scrollIntoView({block:'nearest'});
-    row?.querySelector('.flowDragHandle')?.focus({preventScroll:true});
+    if(flowPanel.locked())return;
+    const flows=orderedFlows();
+    const from=flows.findIndex(f=>f.id===flowId);
+    if(from<0 || !flows[from+direction])return;
+    const [moved]=flows.splice(from,1);
+    flows.splice(from+direction,0,moved);
+    commitStepOrder(flows,flowId,false);
   }
 
-  function focusFlowGrip(id){
-    const row=[...els.flowList.querySelectorAll('.flowItem')].find(c=>c.dataset.flowId===id);
-    row?.querySelector('.flowDragHandle')?.focus({preventScroll:true});
+  function commitStepOrder(flows,flowId,group){
+    if(flowPanel.locked())return;
+    renumberFlows(flows);
+    selectFlow(flowId);
+    pushHistory('reorder flows');
+    renderAll();
+    focusFlowGrip(flowId,group);
+    showToast(group?'Group moved':'Step order updated');
+  }
+
+  function focusFlowGrip(id,group){
+    const grip=group?flowPanel.findGroup(id)?.querySelector('.flowGroupGrip'):
+      flowPanel.reveal(id)?.querySelector('.flowDragHandle');
+    grip?.scrollIntoView({block:'nearest'});
+    grip?.focus({preventScroll:true});
   }
 
   function onFlowDragEnd(){flowReorder?.cancel();}
@@ -3928,6 +4354,5 @@ globalThis.bootstrapMessageFlow = function bootstrapMessageFlow(){
   initHistory();
   renderAll();
   renderSaveStatus();
-  setTimeout(() => saveLocal(true), 300);
 };
 if(typeof document !== 'undefined' && document.currentScript) globalThis.bootstrapMessageFlow();

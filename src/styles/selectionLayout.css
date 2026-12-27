@@ -1,0 +1,51 @@
+/* Shared selection controls in Properties and the compact canvas menu. */
+#selectionTools>summary{color:#34465f;font-weight:600;box-shadow:0 2px 6px #1722330d}
+#selectionTools>summary .uiIcon{width:16px;height:16px;flex-basis:16px}
+#selectionTools[open]>summary{color:#1d4ed8;border-color:#94b6ed;background:#eef5ff}
+#layoutMenu{min-width:0;width:296px;max-width:calc(100vw - 106px);max-height:calc(100dvh - 144px);overflow-y:auto;overscroll-behavior:contain;padding:15px;box-shadow:0 10px 32px #17223325}
+#propertiesPanel:has(.layoutControls){grid-template-columns:minmax(0,1fr)}
+.inspectorSelection{gap:4px}
+.inspectorSelection strong{font-weight:650;font-size:14px}
+.inspectorSelection span,.layoutHint{margin:0;color:#52637c;font-size:11px;line-height:1.45}
+.layoutControls{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0;container-type:inline-size}
+#propertiesPanel .layoutControls{padding:0 0 16px;border-bottom:1px solid var(--workspace-border)}
+.layoutControls h3{display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:650;line-height:1.35;color:#344156;margin:0 0 7px}
+.layoutControls h3 span{color:#5d6e85;font-size:11px;font-weight:400}
+.layoutTriplet,.layoutDistribution{display:grid;gap:5px}
+.layoutTriplet{grid-template-columns:repeat(3,minmax(0,1fr))}
+.layoutDistribution{grid-template-columns:50px repeat(2,minmax(0,1fr));align-items:center}
+.layoutDistribution>span{font-size:11px;color:#52637c}
+.layoutControls button{display:flex;justify-content:center;align-items:center;gap:6px;min-width:0;padding:6px 2px;min-height:33px;line-height:1.2;font-size:11px;font-weight:500;white-space:normal;color:#35465f;background:white;border:1px solid #d2dbe7;border-radius:7px;box-shadow:0 1px 2px #17223306}
+.layoutControls button .uiIcon{width:16px;height:16px;flex-basis:16px;color:#526a8e}
+.layoutControls button:hover:not(:disabled),.layoutControls button:focus-visible{color:#194da9;border-color:#93b5ee;background:#f4f8ff}
+.layoutControls button:focus-visible{outline:2px solid #4784e6;outline-offset:1px}
+.layoutControls button:active:not(:disabled){background:#e2edff}
+.layoutControls button:disabled{background:#f5f7fa;color:#78869b;border-color:#dbe3ec;cursor:default;box-shadow:none}
+.layoutControls button:disabled .uiIcon{color:#94a3b8}
+.sizeReference{display:flex;align-items:center;gap:6px;margin-top:8px;min-width:0;font-size:11px;color:#52637c}
+.sizeReference::before{content:'';flex:none;width:9px;height:9px;border:2px solid var(--edit-accent);border-radius:3px;box-sizing:border-box}
+.sizeReference strong{font-weight:600;color:#254574;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sizeReference span:last-child{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+@container (max-width:250px){
+  .layoutControls button{gap:4px;font-size:10px}
+  .layoutDistribution{grid-template-columns:42px repeat(2,minmax(0,1fr))}
+  .layoutDistribution>span,.sizeReference{font-size:10px}
+}
+@container (max-width:215px){
+  .layoutControls button{flex-direction:column}
+  .layoutControls h3{flex-wrap:wrap;gap:3px}
+  .sizeReference{display:grid;grid-template-columns:auto minmax(0,1fr)}
+  .sizeReference span:first-child{display:none}
+  .sizeReference span:last-child{grid-column:2;margin:0}
+}
+.componentSelectionOutline.sizeAnchor{stroke:var(--edit-accent);stroke-width:2}
+.selectionFrame .frameBorder{fill:none;stroke:#6796e4;stroke-width:1;stroke-dasharray:5 3;pointer-events:none;vector-effect:non-scaling-stroke}
+.selectionFrame .resizeHandle{vector-effect:non-scaling-stroke}
+.selectionFrame .resizeHandle:hover{fill:#dceaff;stroke:#144fb9}
+.canvasWrap{container-type:inline-size}
+@container (max-width:410px){
+  #layoutMenu{left:-66px;width:min(290px,calc(100cqw - 24px));max-width:none}
+}
+@container (max-width:230px){
+  #selectionTools>summary{font-size:0;gap:3px}
+}

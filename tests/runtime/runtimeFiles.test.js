@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
+import '../../src/model/elementCatalog.js';
+import '../../src/model/formatting.js';
 
 const indexHtml = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
 const runtimePath = new URL('../../src/runtime/app.js', import.meta.url);
@@ -60,7 +62,9 @@ test('runtime exposes resized panel and radio play mode controls', () => {
 test('runtime supports requested presentation and editing shortcuts', () => {
   const runtime = readFileSync(runtimePath, 'utf8');
   assert.match(indexHtml, /id="elementLibrary"/);
-  assert.match(runtime, /shape === 'text'/);
+  const text=globalThis.MessageFlowFormatting.componentAppearance({shape:'text'});
+  assert.equal(text.fontSize,18);
+  assert.equal(text.fillColor,'transparent');
   assert.match(runtime, /ctrlDragCopy/);
   assert.match(runtime, /e\.button === 2/);
   assert.match(runtime, /contextmenu/);

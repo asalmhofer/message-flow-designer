@@ -33,12 +33,15 @@
       <button id="undoBtn" title="Undo (Ctrl/Cmd+Z)" aria-label="Undo" data-icon="undo"></button>
       <button id="redoBtn" title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo" data-icon="redo"></button>
     </div>
-    <details class="menuGroup editOnly">
+    <details class="menuGroup editOnly" id="editMenu">
       <summary aria-label="Edit menu">Edit <span data-icon="down"></span></summary>
       <div class="menuPanel">
         <button id="copyBtn" type="button">Copy</button>
         <button id="pasteBtn" type="button">Paste</button>
+        <button id="duplicateBtn" type="button" aria-keyshortcuts="Control+D Meta+D">Duplicate<kbd aria-hidden="true" id="duplicateKey">Ctrl+D</kbd></button>
         <button id="deleteBtn" type="button" class="danger">Delete</button>
+        <div class="menuDivider"></div>
+        <button id="shortcutsBtn" type="button" aria-haspopup="dialog" aria-keyshortcuts="?">Keyboard shortcuts<kbd aria-hidden="true">?</kbd></button>
       </div>
     </details>
     <details class="menuGroup themeMenu editOnly" id="themeMenu"><summary aria-label="Diagram style"><span data-icon="palette"></span>Style <span data-icon="down"></span></summary><div class="menuPanel themePanel">
@@ -59,6 +62,11 @@
     <button id="presentationBtn" class="presentAction" title="Start presentation mode" aria-label="Start presentation mode"><span data-icon="screen"></span><span class="label">Present</span></button>
   </div>
 
+  <div class="saveConflict" id="saveConflict" hidden>
+    <span role="status"><strong>Autosave paused.</strong> Another tab changed this diagram. Reloading replaces this tab’s copy. Export first to keep your changes.</span>
+    <button id="exportChangesBtn" type="button">Export my changes</button>
+    <button id="reloadLatestBtn" type="button">Reload latest version</button>
+  </div>
   <div class="main" id="main">
     <div class="canvasWrap" id="canvasWrap">
       <div class="leftCreateToolbar editOnly" id="leftCreateToolbar" aria-label="Create shapes and flows">
@@ -109,18 +117,18 @@
         <button id="fitBtn" aria-label="Fit to screen">Fit</button>
         <details class="menuGroup viewMenu"><summary aria-label="View options">View <span data-icon="down"></span></summary><div class="menuPanel">
           <button id="gridBtn" class="active" aria-label="Toggle grid" aria-pressed="true">Grid</button>
-          <button id="focusFlowBtn" type="button" aria-pressed="false"><span data-icon="focus"></span>Focus selected flow</button>
           <button id="snapBtn" class="active" aria-label="Toggle snap to grid" aria-pressed="true">Snap to grid</button>
+          <button id="smartGuidesBtn" type="button" aria-pressed="true" title="Align with nearby components. Hold Alt while dragging to bypass snapping.">Smart guides</button>
+          <div class="menuDivider"></div>
+          <button id="focusFlowBtn" type="button" aria-pressed="false"><span data-icon="focus"></span>Focus selected flow</button>
         </div></details>
       </div>
       <details class="menuGroup alignMenu editOnly" id="selectionTools" hidden>
-        <summary aria-label="Align menu">Align selection <span data-icon="down"></span></summary><div class="menuPanel">
-          <button id="alignHorizontalToolbarBtn" type="button">Align horizontally</button>
-          <button id="alignVerticalToolbarBtn" type="button">Align vertically</button>
-          <button id="distributeHToolbarBtn" type="button">Distribute horizontally</button>
-          <button id="distributeVToolbarBtn" type="button">Distribute vertically</button>
-        </div>
+        <summary aria-label="Align menu"><span data-icon="alignLeft"></span>Align selection <span data-icon="down"></span></summary>
+        <div class="menuPanel" id="layoutMenu"></div>
       </details>
+      <div id="selectionToolbar" class="selectionToolbar editOnly" role="toolbar" aria-label="Selection actions" hidden></div>
+      <div id="selectionPopover" class="selectionPopover editOnly" role="group" hidden></div>
       <div id="drawingHint" class="drawingHint editOnly" role="status" hidden></div>
       <div class="storageNotice" id="storageNotice" role="status" hidden><span id="storageNoticeText"></span><button id="recoveryBtn" type="button" hidden>Download recovery data</button><button id="retrySaveBtn" type="button">Retry save</button><span>Export JSON to keep a portable copy.</span></div>
       <div class="statusBar" id="statusBar"><span id="modeStatus">Select mode</span><span id="selectionStatus">No selection</span><span id="animStatus">Animation stopped</span></div>
@@ -201,11 +209,23 @@
           </div>
         </div>
         <div class="card flowStepsCard" id="flowPane" role="tabpanel" aria-labelledby="flowTab">
-          <div class="flowHelp">Drag the grip to reorder. Use the pencil to edit.<br>The eye hides a connection while editing; playback stays unchanged.</div>
+          <div class="flowTools" id="flowTools" hidden>
+            <div class="flowToolRow">
+              <label class="flowSearch"><span data-icon="search"></span><input id="flowSearch" type="search" aria-label="Search flow steps" placeholder="Search messages…" title="Search messages, components and processing actions" autocomplete="off"></label>
+              <div class="flowViewChoice" role="group" aria-label="Flow view">
+                <button type="button" data-flow-view="compact" aria-label="Compact view" title="Compact view" data-icon="compact"></button>
+                <button type="button" data-flow-view="detailed" aria-label="Detailed view" title="Detailed view" data-icon="detailed"></button>
+              </div>
+            </div>
+            <div id="flowSearchStatus" hidden>
+              <span role="status" id="flowResults"></span>
+              <button type="button" id="clearFlowSearch">Clear search</button>
+            </div>
+          </div>
           <div class="properties flowPanelBody">
             <div class="flowList" id="flowList"></div>
           </div>
-          <div class="flowFooter"><button id="validateBtn" title="Validate flow">Check flow</button><span>Order updates automatically</span></div>
+          <div class="flowFooter"><button id="addStepBtn" type="button" title="Add a step at the end"><span data-icon="plus"></span>Add step</button><button id="validateBtn" title="Validate flow">Check flow</button></div>
         </div>
         <div class="card propertiesCard" id="propertiesPane" role="tabpanel" aria-labelledby="propertiesTab" hidden>
           <div class="cardHead"><h3>Selected element</h3></div>
@@ -232,6 +252,11 @@
 </div>
 
 <script src="src/model/elementCatalog.js"></script>
+<script src="src/model/formatting.js"></script>
+<script src="src/canvas/selectionMove.js"></script>
+<script src="src/canvas/selectionLayout.js"></script>
+<script src="src/canvas/smartGuides.js"></script>
+<script src="src/canvas/guideOverlay.js"></script>
 <script src="src/canvas/umlRenderer.js"></script>
 <script src="src/ui/elementLibrary.js"></script>
 <script src="src/canvas/connectionPlacement.js"></script>
@@ -240,9 +265,15 @@
 <script src="src/canvas/imageExport.js"></script>
 <script src="src/canvas/labelLayout.js"></script>
 <script src="src/ui/icons.js"></script>
+<script src="src/ui/layoutControls.js"></script>
+<script src="src/ui/shortcuts.js"></script>
 <script src="src/ui/appearanceInspector.js"></script>
+<script src="src/ui/selectionToolbar.js"></script>
 <script src="src/ui/flowReorder.js"></script>
+<script src="src/flow/panelSteps.js"></script>
+<script src="src/ui/flowPanel.js"></script>
 <script src="src/animation/motion.js"></script>
+<script src="src/animation/transferLayout.js"></script>
 <script src="src/export/timeline.js"></script>
 <script src="src/export/renderer.js"></script>
 <script src="src/export/encoders.js"></script>

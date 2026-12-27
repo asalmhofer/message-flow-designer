@@ -13,9 +13,10 @@
   }
   function create(snapshot,options){
     const animated=['gif','video'].includes(options.format),showStory=options.composition==='presentation';
-    const timeline=root.MessageFlowExportTimeline.build(snapshot.flows,options);
+    const timeline=root.MessageFlowExportTimeline.build(animated?snapshot.flows:[],options);
     const lookup=new Map(snapshot.components.map(c=>[c.id,c]));
-    const measures=new Map(snapshot.flows.map(f=>{const path=document.createElementNS(ns,'path');path.setAttribute('d',f.d);return [f.id,path];}));
+    const layout=root.MessageFlowTransferLayout;
+
     const measure=document.createElement('canvas').getContext('2d');
     const images=new Map();
     function wrap(value,width,size,maxLines=3){
@@ -33,13 +34,18 @@
     function multiline(value,x,y,width,size,maxLines,extra=''){
       return wrap(value,width,size,maxLines).map((line,i)=>text(line,x,y+i*(size+5),size,extra)).join('');
     }
-    const staticFlows=snapshot.flows.filter(f=>!f.hiddenInDrawingMode);
+    // A hidden step loses both its line and label in a still image. A line
+    // styled as invisible keeps its independent message label, as in the editor.
+    const staticFlows=animated?[]:snapshot.flows.filter(f=>!f.hiddenInDrawingMode);
+    const connections=(animated?snapshot.flows:staticFlows).filter(f=>
+      f.style?.lineStyle!=='none' && (f.style?.opacity??1)>0 && !/^(transparent|none)$/i.test(f.style?.color?.trim())
+    );
     const labelItems=staticFlows.map(f=>{
       const lines=wrap(f.messageText||'Message',200,15,2);
       return {id:f.id,anchor:{x:f.labelX,y:f.labelY},width:Math.max(90,...lines.map(line=>measure.measureText(line).width+48)),height:lines.length*19+16,offset:f.labelOffset,lines};
     });
     const labels=root.MessageFlowLabels.layoutLabels(labelItems,snapshot.components.filter(c=>c.shape!=='package'));
-    const sceneBounds=bounds([...snapshot.components.map(c=>c.bounds),...(animated?snapshot.flows:staticFlows).map(f=>f.bounds),...(!animated?[...labels.values()]:[])]);
+    const sceneBounds=bounds([...snapshot.components.map(c=>c.bounds),...(animated?snapshot.flows:connections).map(f=>f.bounds),...labels.values()]);
     const area={x:32,y:showStory?150:32,width:showStory && (options.details||options.images)?860:1216,height:showStory?514:656};
     // Include room for token labels and processing bubbles in fitted animation frames.
     const padding=animated?95:28;
@@ -47,13 +53,23 @@
     const zoom=Math.min(area.width/world.width,area.height/world.height);
     const tx=area.x+(area.width-world.width*zoom)/2-world.x*zoom,ty=area.y+(area.height-world.height*zoom)/2-world.y*zoom;
     const outputScale=zoom*options.width/1280;
-    function route(f){return `${lookup.get(f.sourceComponentId)?.name||'Component'} → ${lookup.get(f.targetComponentId)?.name||'Component'}`;}
+    const unit=1/outputScale;
+    const tokenView={x:(area.x-tx)/zoom,y:(area.y-ty)/zoom,width:area.width/zoom,height:area.height/zoom};
+    const measures=new Map();
+    if(animated){
+      for(const entry of timeline.entries){
+        for(const [id,path] of layout.routes(entry.flows,Math.max(1,unit))) measures.set(id,path);
+      }
+    }
+
     function flowPath(f,active){
       const width=f.style?.thickness??1.7,color=f.style?.color||'#475569';
-      const opacity=f.style?.lineStyle==='none'?0:f.style?.opacity??1;
+      const opacity=f.style?.opacity??1;
       const head=`export-arrow-${snapshot.flows.indexOf(f)}`;
-      return `<defs><marker id="${head}" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="${esc(color)}"/></marker></defs><path id="path-${esc(f.id)}" d="${esc(f.d)}" fill="none" stroke="${esc(color)}" stroke-width="${width}" stroke-opacity="${opacity}" stroke-dasharray="${dash(f.style?.lineStyle,width)}" marker-end="url(#${head})" opacity="${animated && !active.has(f.id) ? .24:1}"/>`;
+      const d=animated && active.has(f.id) ? measures.get(f.id)?.d : f.d;
+      return `<defs><marker id="${head}" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="${esc(color)}" fill-opacity="${opacity}"/></marker></defs><path id="path-${esc(f.id)}" d="${esc(d || f.d)}" fill="none" stroke="${esc(color)}" stroke-width="${width}" stroke-opacity="${opacity}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${dash(f.style?.lineStyle,width)}" marker-end="url(#${head})" opacity="${animated && !active.has(f.id) ? .24:1}"/>`;
     }
+
     function annotation(c){
       const target=lookup.get(c.annotatedElementId);if(c.shape!=='umlComment'||!target)return '';
       const a=root.MessageFlowElements.boundary(c,{x:target.x+target.width/2,y:target.y+target.height/2}).point;
@@ -64,30 +80,27 @@
     const annotations=snapshot.components.map(annotation).join('');
     function labelMarkup(){return labelItems.map(item=>{
       const box=labels.get(item.id),f=staticFlows.find(f=>f.id===item.id);
-      return `<g class="exportFlowLabel">${rect(box.x,box.y,box.width,box.height,'#fff','rx="7" stroke="#e3e8ef" stroke-width=".8"')}${text(f.sequenceNumber,box.x+14,box.y+box.height/2+4,11,'text-anchor="middle"')}${item.lines.map((line,i)=>`<text x="${box.x+32}" y="${box.y+box.height/2-(item.lines.length-1)*9.5+i*19+5}" font-size="15" fill="${esc(f.style?.textColor||'#1e293b')}" fill-opacity="${f.style?.textOpacity??1}">${esc(line)}</text>`).join('')}</g>`;
+      const middle=box.y+box.height/2;
+      const badge=rect(box.x,box.y,box.width,box.height,'#fff','rx="7" fill-opacity=".97" stroke="#e3e8ef" stroke-width=".8"');
+      const number=`<text x="${box.x+14}" y="${middle}" text-anchor="middle" fill="#657187" font-size="11" font-weight="700">${esc(f.sequenceNumber)}</text>`;
+      const lines=item.lines.map((line,i)=>`<text x="${box.x+32}" y="${middle-(item.lines.length-1)*9.5+i*19}" font-size="15" font-weight="550" fill="${esc(f.style?.textColor||'#1e293b')}" fill-opacity="${f.style?.textOpacity??1}">${esc(line)}</text>`).join('');
+      return `<g class="exportFlowLabel" dominant-baseline="middle">${badge}${number}${lines}</g>`;
     }).join('');}
     function feedback(frame){
       const active=frame.flows;let result='';
-      const seen=new Set();
+      const seen=new Set(),tokens=[];
       for(const f of active){
+        const path=measures.get(f.id);
         const source=lookup.get(f.sourceComponentId),target=lookup.get(f.targetComponentId);
         const traveling=frame.phase==='transfer',arrived=frame.phase==='arrived';
         const progress=root.MessageFlowMotion.travelProgress(frame.progress);
-        if(frame.phase!=='completed')result+=`<path class="exportActivePath" d="${esc(f.d)}" fill="none" stroke="#d98b16" stroke-width="1.8" opacity="${traveling?.3:.8}" marker-end="url(#export-active)"/>`;
-        if(traveling && !options.reducedMotion){const tail=Math.min(.22,progress);result+=`<path class="exportTrace" d="${esc(f.d)}" pathLength="1" fill="none" stroke="#c78113" stroke-width="3" stroke-linecap="round" stroke-dasharray="${tail} ${1-tail}" stroke-dashoffset="${-(progress-tail)}"/>`;}
+        if(frame.phase!=='completed')result+=`<path class="exportActivePath" d="${esc(path.d)}" fill="none" stroke="#d98b16" stroke-width="1.8" opacity="${traveling?.3:.8}" marker-end="url(#export-active)"/>`;
+        if(traveling && !options.reducedMotion){const tail=Math.min(.22,progress);result+=`<path class="exportTrace" d="${esc(path.d)}" pathLength="1" fill="none" stroke="#c78113" stroke-width="3" stroke-linecap="round" stroke-dasharray="${tail} ${1-tail}" stroke-dashoffset="${-(progress-tail)}"/>`;}
         if(traveling||arrived){
-          const point=measures.get(f.id).getPointAtLength(f.length*(arrived?1:options.reducedMotion?0:progress));
-          result+=`<circle class="exportToken" cx="${point.x}" cy="${point.y}" r="6" fill="#d98b16" stroke="#fff" stroke-width="2"/>`;
-          if(options.tokenNames){
-            const fontSize=Math.max(1,Number(options.tokenLabelSize)||24)/outputScale;
-            const horizontalPadding=12/outputScale,verticalPadding=7/outputScale,lineHeight=fontSize*1.25;
-            const maxWidth=320/outputScale,lines=wrap(f.messageText||'Message',maxWidth-horizontalPadding*2,fontSize,2);
-            const width=Math.max(90/outputScale,...lines.map(line=>measure.measureText(line).width+horizontalPadding*2));
-            const height=verticalPadding*2+lines.length*lineHeight,top=point.y+16/outputScale;
-            result+=rect(point.x-width/2,top,width,height,'#fff','rx="6" stroke="#e5c68e"');
-            result+=lines.map((line,i)=>text(line,point.x,top+verticalPadding+fontSize+i*lineHeight,fontSize,'text-anchor="middle"')).join('');
-          }
+          const point=path.at(arrived?1:options.reducedMotion?0:progress);
+          tokens.push({id:f.id,point,rank:path.rank,radius:7*unit,flow:f});
         }
+
         if(!options.reducedMotion && ((traveling&&frame.progress<.16)||arrived)){
           const c=arrived?target:source,t=arrived?frame.progress*.65/.43:frame.progress/.16;
           if(t<1 && !seen.has(c.id)){const p=arrived?3+t*9:4;result+=rect(c.x-p,c.y-p,c.width+2*p,c.height+2*p,'none',`class="exportPulse" rx="7" stroke="#d98b16" stroke-width="1.5" opacity="${(1-t)*.75}"`);seen.add(c.id);}
@@ -95,6 +108,24 @@
         if(frame.phase==='processing' && !seen.has(target.id)){
           const w=Math.max(4,Math.min(48,target.width-12)),x=target.x+(target.width-w)/2,y=target.y+target.height+5;
           result+=rect(x,y,w,3,'#f2e5cb')+rect(x,y,w*(options.reducedMotion?.5:Math.max(.06,frame.progress)),3,'#c98718');seen.add(target.id);
+        }
+      }
+      for(const {point} of tokens){
+        result+=`<circle class="exportToken" cx="${point.x}" cy="${point.y}" r="${6*unit}" fill="#d98b16" stroke="#fff" stroke-width="${2*unit}"/>`;
+      }
+      if(options.tokenNames && tokens.length){
+        const fontSize=Math.max(1,Number(options.tokenLabelSize)||24)*unit;
+        const lineHeight=fontSize*1.25,maxWidth=Math.min(320*unit,tokenView.width-10*unit);
+        for(const token of tokens){
+          token.lines=wrap(token.flow.messageText||'Message',maxWidth-24*unit,fontSize,2);
+          token.width=Math.max(90*unit,...token.lines.map(line=>measure.measureText(line).width+24*unit));
+          token.height=14*unit+token.lines.length*lineHeight;
+        }
+        const boxes=layout.labels(tokens,tokenView,unit);
+        for(const token of tokens){
+          const box=boxes.get(token.id);
+          result+=rect(box.x,box.y,box.width,box.height,'#fff','class="exportTokenLabel" rx="6" stroke="#e5c68e"');
+          result+=token.lines.map((line,i)=>text(line,box.x+box.width/2,box.y+7*unit+fontSize+i*lineHeight,fontSize,'text-anchor="middle"')).join('');
         }
       }
       if(frame.phase==='processing' && options.processing){
@@ -119,9 +150,11 @@
     }
     function story(frame){
       if(!showStory)return '';
-      const fs=frame.flows,name=[...new Set(fs.map(f=>f.messageText))].join(' | ')||snapshot.name;
-      let markup=multiline(snapshot.name,32,30,1000,12,1,'font-weight="600" fill-opacity=".65"')+multiline(name,32,76,area.width,28,2,'font-weight="650"');
-      markup+=text(fs.length===1?route(fs[0]):fs.map(f=>f.messageText).join(' · ').slice(0,110),32,130,13,'fill-opacity=".72"');
+      const fs=frame.flows;
+      const summary=root.MessageFlowMotion.summary(fs,id=>lookup.get(id)?.name||'Component');
+      let markup=multiline(snapshot.name,32,30,1000,12,1,'font-weight="600" fill-opacity=".65"')+multiline(summary.name||snapshot.name,32,76,area.width,28,2,'font-weight="650"');
+      markup+=multiline(summary.route,32,130,area.width,13,1,'fill-opacity=".72"');
+
       const status=({transfer:'Sending',arrived:'Received',processing:'Processing',completed:'Finished',ready:'Diagram'})[frame.phase];
       markup+=rect(1078,22,170,30,'#fff5df','rx="6" stroke="#edd2a0"')+text(status,1163,42,12,'text-anchor="middle"');
       if(options.details||options.images){
@@ -147,8 +180,9 @@
       let frame=root.MessageFlowExportTimeline.at(timeline,time);
       if(!animated){const chosen=root.MessageFlowExportTimeline.groups(snapshot.flows)[snapshot.selectedIndex]||[];frame={phase:'ready',flows:chosen,progress:0,completed:[]};}
       const active=new Set(frame.flows.map(f=>f.id));
-      const visible=animated?snapshot.flows.filter(f=>options.inactive||active.has(f.id)):staticFlows;
-      return `<svg xmlns="${ns}" width="${options.width}" height="${options.height}" viewBox="0 0 1280 720" font-family="Segoe UI, Arial, sans-serif"><defs><clipPath id="export-clip">${rect(area.x,area.y,area.width,area.height,'#fff')}</clipPath><marker id="export-active" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#d98b16"/></marker></defs>${rect(0,0,1280,720,'#fff')}<g clip-path="url(#export-clip)"><g transform="translate(${tx} ${ty}) scale(${zoom})">${visible.map(f=>flowPath(f,active)).join('')}${annotations}${componentMarkup}${animated?feedback(frame):labelMarkup()}</g></g>${story(frame)}</svg>`;
+      const visible=animated&&!options.inactive?connections.filter(f=>active.has(f.id)):connections;
+      const activeMarker=animated?'<marker id="export-active" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#d98b16"/></marker>':'';
+      return `<svg xmlns="${ns}" width="${options.width}" height="${options.height}" viewBox="0 0 1280 720" font-family="Segoe UI, Arial, sans-serif"><defs><clipPath id="export-clip">${rect(area.x,area.y,area.width,area.height,'#fff')}</clipPath>${activeMarker}</defs>${rect(0,0,1280,720,'#fff')}<g clip-path="url(#export-clip)"><g transform="translate(${tx} ${ty}) scale(${zoom})">${visible.map(f=>flowPath(f,active)).join('')}${annotations}${componentMarkup}${animated?feedback(frame):labelMarkup()}</g></g>${story(frame)}</svg>`;
     }
     async function prepare(signal){
       if(!showStory||!options.images)return;

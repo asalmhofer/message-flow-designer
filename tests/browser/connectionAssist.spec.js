@@ -2,11 +2,11 @@ import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {diagram} from '../fixtures/diagram.js';
 import {openExport} from './exportHelpers.js';
+import {saved} from './autosaveHelpers.js';
 
 const source=page=>page.locator('.componentGroup[data-id="web"]');
 const handle=(page,side='right')=>source(page).locator(`.quickConnect[data-side="${side}"]`);
 const picker=page=>page.getByRole('dialog',{name:'Add connected component',exact:true});
-const saved=page=>page.evaluate(()=>JSON.parse(localStorage.getItem('event-flow-designer-state-v1')));
 async function center(locator){const b=await locator.boundingBox();return {x:b.x+b.width/2,y:b.y+b.height/2};}
 async function seed(page,options={},component={}){
   const data=diagram();data.components[0].shape='roundedRectangle';data.messageFlows=[];
@@ -89,7 +89,7 @@ test('connected elements inherit effective legacy defaults and zero-valued appea
 });
 
 test('blank-space drag previews without saving; cancel and outside drops leave no objects or history',async({page})=>{
-  await seed(page);await page.reload();const original=await saved(page),canvas=await page.locator('#diagram').boundingBox();await startDrag(page,'bottom');
+  await seed(page);await saved(page);await page.reload();const original=await saved(page),canvas=await page.locator('#diagram').boundingBox();await startDrag(page,'bottom');
   await page.mouse.move(canvas.x+450,canvas.y+380,{steps:8});await page.mouse.up();await expect(picker(page)).toBeVisible();
   await picker(page).getByRole('searchbox').fill('database');await picker(page).getByRole('button',{name:'Add connected database',exact:true}).hover();
   expect((await saved(page)).components).toEqual(original.components);

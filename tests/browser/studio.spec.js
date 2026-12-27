@@ -1,8 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {exportFile} from './exportHelpers.js';
-const key='event-flow-designer-state-v1';
-const saved=page=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
+import {saved} from './autosaveHelpers.js';
 const group=(page,id)=>page.locator(`.componentGroup[data-id="${id}"]`);
 const fixture=()=>({components:[{id:'service',name:'Order service',shape:'umlComponent',x:200,y:160,width:190,height:112,fillColor:'#fff',borderColor:'#475569',stereotype:'service',details:'Validates incoming orders',zIndex:1}],messageFlows:[],settings:{zoom:1,panX:0,panY:0,showGrid:true,snapToGrid:false,diagramTheme:'technical',diagramPalette:'blue'}});
 async function seed(page,data=fixture()){

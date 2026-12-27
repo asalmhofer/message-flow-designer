@@ -8,7 +8,7 @@
   function create({panel,getTargets,preview,commit,reset}){
     let picker = null, session = null, recent = [];
     try{const stored=JSON.parse(localStorage.getItem('message-flow-recent-colours') || '[]');if(Array.isArray(stored))recent=stored.filter(c=>typeof c==='string'&&/^#[\da-f]{6}$/i.test(c)).slice(0,7);}catch{ /* Appearance preferences are optional. */ }
-    const targets = () => getTargets().map(t => t.model);
+    const targets = () => getTargets(true).map(t => t.model);
     const value = (key) => {
       const values = getTargets().map(t => t.model[key] ?? t.defaults?.[key] ?? defaults[key]);
       return values.every(v => v === values[0]) ? values[0] : null;
@@ -47,14 +47,23 @@
       else if(previous.changed){const c=previous.items[0].model[previous.key];if(c&&c!=='transparent')recent=[c,...recent.filter(x=>x!==c)].slice(0,7);try{localStorage.setItem('message-flow-recent-colours',JSON.stringify(recent));}catch{ /* Optional preference. */ }commit();}
       refresh();if(previous.trigger.isConnected)previous.trigger.focus({preventScroll:true});
     }
-    function show(trigger){
-      close();const key=trigger.dataset.color,opacityKey=trigger.dataset.opacity;
+    function show(trigger,key=trigger.dataset.color,opacityKey=trigger.dataset.opacity,label=trigger.getAttribute('aria-label')){
+      close();
       session={key,opacityKey,trigger,changed:false,items:targets().map(model=>({model,original:{[key]:model[key],[opacityKey]:model[opacityKey]}}))};
       const current=value(key),alpha=value(opacityKey) ?? 1;
-      picker=document.createElement('div');picker.className='inspectorPicker';picker.setAttribute('role','dialog');picker.setAttribute('aria-label',trigger.getAttribute('aria-label'));
-      picker.innerHTML=`<div class="pickerHeading"><strong>${escape(trigger.getAttribute('aria-label'))}</strong><button type="button" data-picker-close aria-label="Apply colour and close">${root.MessageFlowIcons.svg('check')}</button></div><div class="pickerPalette" aria-label="Palette">${palette.map(c=>`<button type="button" data-swatch="${c}" style="--chip:${c}" aria-label="Use ${c}"></button>`).join('')}</div>${recent.length?`<span class="pickerLabel">Recent</span><div class="pickerPalette">${recent.map(c=>`<button type="button" data-swatch="${escape(c)}" style="--chip:${escape(c)}" aria-label="Recent ${escape(c)}"></button>`).join('')}</div>`:''}<div class="pickerCustom"><input type="color" aria-label="Custom colour" value="${colour(current)}"><label>HEX<input type="text" data-hex aria-label="HEX colour" spellcheck="false" value="${colour(current).toUpperCase()}" maxlength="7"></label></div><label class="pickerOpacity">Opacity <output>${Math.round(alpha*100)}%</output><input type="range" min="0" max="100" value="${Math.round(alpha*100)}" aria-label="Colour opacity"></label>${key==='fillColor'?'<button type="button" data-transparent class="transparentChoice">No fill</button>':''}<div class="pickerFooter"><button type="button" data-picker-cancel>Cancel</button><button type="button" data-picker-close class="primary">Done</button></div>`;
+      picker=document.createElement('div');picker.className='inspectorPicker';picker.setAttribute('role','dialog');picker.setAttribute('aria-label',label);
+      picker.innerHTML=`<div class="pickerHeading"><strong>${escape(label)}</strong><button type="button" data-picker-close aria-label="Apply colour and close">${root.MessageFlowIcons.svg('check')}</button></div><div class="pickerPalette" aria-label="Palette">${palette.map(c=>`<button type="button" data-swatch="${c}" style="--chip:${c}" aria-label="Use ${c}"></button>`).join('')}</div>${recent.length?`<span class="pickerLabel">Recent</span><div class="pickerPalette">${recent.map(c=>`<button type="button" data-swatch="${escape(c)}" style="--chip:${escape(c)}" aria-label="Recent ${escape(c)}"></button>`).join('')}</div>`:''}<div class="pickerCustom"><input type="color" aria-label="Custom colour" value="${colour(current)}"><label>HEX<input type="text" data-hex aria-label="HEX colour" spellcheck="false" value="${colour(current).toUpperCase()}" maxlength="7"></label></div><label class="pickerOpacity">Opacity <output>${Math.round(alpha*100)}%</output><input type="range" min="0" max="100" value="${Math.round(alpha*100)}" aria-label="Colour opacity"></label>${key==='fillColor'?'<button type="button" data-transparent class="transparentChoice">No fill</button>':''}<div class="pickerFooter"><button type="button" data-picker-cancel>Cancel</button><button type="button" data-picker-close class="primary">Done</button></div>`;
       document.body.appendChild(picker);
-      const box=trigger.getBoundingClientRect();picker.style.left=Math.max(8,Math.min(innerWidth-picker.offsetWidth-8,box.right-picker.offsetWidth))+'px';picker.style.top=Math.max(8,Math.min(innerHeight-picker.offsetHeight-8,box.bottom+6))+'px';
+      const box=trigger.getBoundingClientRect(),width=picker.offsetWidth,height=picker.offsetHeight;
+      let left=box.right-width,top=box.bottom+6;
+      if(trigger.closest('#selectionToolbar')){
+        // Keep the selected object visible when previewing from the canvas.
+        const bar=trigger.closest('#selectionToolbar').getBoundingClientRect();
+        left=bar.right+10+width<=innerWidth-8?bar.right+10:bar.left-width-10;
+        top=bar.top;
+      }
+      picker.style.left=Math.max(8,Math.min(innerWidth-width-8,left))+'px';
+      picker.style.top=Math.max(8,Math.min(innerHeight-height-8,top))+'px';
       function apply(c,opacity){
         session.items.forEach(({model})=>{if(c!==undefined)model[key]=c;if(opacity!==undefined)model[opacityKey]=opacity;});session.changed=true;
         if(c&&c!=='transparent'){picker.querySelector('[type=color]').value=c;picker.querySelector('[data-hex]').value=c.toUpperCase();}
@@ -76,7 +85,7 @@
     panel.addEventListener('change',e=>{const key=e.target.dataset.appearance;if(!key)return;e.stopImmediatePropagation();if(!e.target.checkValidity()){e.target.reportValidity();return;}if(!e.target.value)return;const v=e.target.value;targets().forEach(t=>t[key]=['borderWidth','thickness','fontSize','fontWeight'].includes(key)?Number(v):v);preview();commit();});
     panel.addEventListener('keydown',e=>{if(e.target.dataset.appearance!=='fontSize')return;if(e.key==='Enter'){e.preventDefault();e.target.blur();}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();e.target.value=value('fontSize') ?? '';e.target.blur();}});
     panel.addEventListener('input',e=>{if(e.target.dataset.appearance)e.stopImmediatePropagation();});
-    return {html,close,refresh};
+    return {html,close,refresh,show,value,isOpen:()=>!!session};
   }
   root.MessageFlowAppearance=Object.freeze({create});
 })(globalThis);

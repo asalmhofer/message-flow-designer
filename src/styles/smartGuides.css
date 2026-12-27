@@ -1,0 +1,11 @@
+.smartGuides{pointer-events:none;user-select:none;color:#8544dc}
+#diagram:has(.smartGuides){user-select:none}
+.smartGuides path{stroke:currentColor;fill:none;stroke-width:1.25;stroke-linecap:round}
+.smartGuides [data-guide="centre"] path:first-child{stroke-dasharray:5 4;stroke-width:1;opacity:.8}
+.smartGuides rect{fill:#f6f1ff;stroke:#dac7fb}
+.smartGuides text{fill:#6b21b9;font:600 11px "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+.presentation .smartGuides{display:none}
+.viewMenu .menuPanel button[aria-pressed]::after{content:'';margin-left:auto;width:9px;height:5px;border:solid transparent;border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
+.viewMenu .menuPanel button[aria-pressed="true"]::after{border-color:currentColor}
+.viewMenu #smartGuidesBtn[aria-pressed="true"]{color:#702eb9;background:#f4efff;border-color:#d6bdfa}
+.viewMenu #smartGuidesBtn[aria-pressed="true"]:hover{background:#ebe1ff}

@@ -1,12 +1,45 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../../src/model/elementCatalog.js';
+import '../../src/canvas/selectionMove.js';
 import '../../src/storage/diagramDocument.js';
 const E=globalThis.MessageFlowElements;
 const normalize=globalThis.MessageFlowDocuments.normalizeDiagram;
 const component={id:'service',shape:'umlComponent',name:'Service',x:100,y:80,width:200,height:100};
 const port={id:'port',shape:'umlPort',name:'API',x:0,y:0,width:14,height:14,ownerId:'service',attachment:{side:'right',ratio:.25}};
 const provided={id:'api',shape:'providedInterface',name:'Orders',x:0,y:0,width:40,height:40,ownerId:'port',attachment:{side:'right',ratio:.5}};
+test('moving an attached port slides along the owner, clamps at the corner and restores nested geometry on cancel',()=>{
+  const list=structuredClone([component,port,provided]);
+  E.sync(list);
+  const before=structuredClone(list);
+  const flow={sourceComponentId:'api',targetComponentId:'service',controlPoint:{x:400,y:200}};
+  const movement=globalThis.MessageFlowSelectionMove.begin(list,[flow],E.descendants(['port'],list));
+  movement.move(10,0);
+  assert.equal(movement.changed(),false);
+  assert.deepEqual(flow.controlPoint,{x:400,y:200});
+  movement.move(0,-10);
+  assert.equal(list[1].y,before[1].y-10);
+  assert.equal(list[2].y,before[2].y-10);
+  assert.deepEqual(flow.controlPoint,{x:400,y:190});
+  movement.move(0,-100);
+  assert.equal(list[1].attachment.ratio,0);
+  assert.deepEqual(flow.controlPoint,{x:400,y:175});
+  movement.cancel();
+  assert.deepEqual(list,before);
+  assert.deepEqual(flow.controlPoint,{x:400,y:200});
+  assert.equal(movement.changed(),false);
+});
+test('a grid drag snaps the anchor once and translates every component and bend by the same amount',()=>{
+  const list=[{...component},{...component,id:'second',x:415,y:75}];
+  const flow={sourceComponentId:'service',targetComponentId:'second',controlPoint:{x:315,y:45}};
+  const gesture=globalThis.MessageFlowSelectionMove.begin(list,[flow],new Set(['service','second']),'second');
+  gesture.move(20,25,{snap:v=>Math.round(v/24)*24});
+  assert.deepEqual(list.map(c=>[c.x,c.y]),[[117,101],[432,96]]);
+  assert.deepEqual(flow.controlPoint,{x:332,y:66});
+  gesture.move(1,0);
+  assert.deepEqual(list.map(c=>[c.x,c.y]),[[101,80],[416,75]]);
+  assert.deepEqual(flow.controlPoint,{x:316,y:45});
+});
 test('attached geometry follows a resized and moved owner, independent of document order',()=>{
   const list=structuredClone([provided,port,component]);E.sync(list);
   assert.equal(list[1].x,293);assert.equal(list[1].y,98);assert.equal(list[0].x,317);

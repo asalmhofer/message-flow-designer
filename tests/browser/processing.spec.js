@@ -17,6 +17,10 @@ async function seed(page,{mode='step',showProcessing=false,presentation=true,sin
   await page.locator('#importInput').setInputFiles({name:'Processing.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
   await expect(page.locator('.flowItem')).toHaveCount(data.messageFlows.length);
   if(presentation) await page.getByRole('button',{name:'Start presentation mode',exact:true}).click();
+  // Keep the time spent clicking controls and checking the DOM out of the
+  // animation. Only explicit runFor calls should advance a playback phase.
+  await page.clock.install({time:new Date(2026,1,1)});
+  await page.clock.pauseAt(new Date(2026,1,1,0,0,5));
 }
 async function toggleProcessing(page,checked){
   await options(page);await processing(page).setChecked(checked);await options(page,false);
@@ -28,7 +32,6 @@ async function noProcessing(page){
 }
 test.beforeEach(async({page})=>{
   page._processingErrors=[];page.on('pageerror',e=>page._processingErrors.push(e.message));
-  await page.clock.install();
 });
 test.afterEach(async({page})=>expect(page._processingErrors).toEqual([]));
 

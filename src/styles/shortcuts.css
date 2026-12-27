@@ -1,0 +1,34 @@
+.toolbar .menuPanel kbd{margin-left:auto;padding-left:12px;color:#586b83;font:500 11px "Segoe UI",sans-serif}
+@media(max-width:610px){#editMenu .menuPanel{left:auto;right:0}}
+.shortcutsDialog{width:min(540px,calc(100vw - 28px));height:min(640px,calc(100dvh - 40px));max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--workspace-border);border-radius:16px;background:#fff;color:var(--text);box-shadow:0 24px 90px #14203944;overflow:hidden}
+.shortcutsDialog[open]{display:flex;flex-direction:column}
+.shortcutsDialog::backdrop{background:#14203966;backdrop-filter:blur(2px)}
+.shortcutsDialog header,.shortcutsDialog footer,.shortcutsDialog li{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.shortcutsDialog header{padding:18px 20px 14px}
+.shortcutsDialog h2{display:flex;align-items:center;gap:10px;font-size:20px;letter-spacing:-.03em;margin:0}
+.shortcutsDialog h2 .uiIcon{color:var(--edit-accent);width:24px;height:24px;flex-basis:24px}
+.shortcutsDialog header button{border:0;width:32px;height:32px;justify-content:center;flex:none;color:var(--muted)}
+.shortcutsDialog button:hover{background:#edf3ff;color:var(--edit-accent)}
+.shortcutSearch{display:flex;align-items:center;gap:9px;padding:0 12px;border:1px solid #cbd5e1;border-radius:9px;color:var(--muted);margin:0 20px 16px}
+.shortcutSearch input{width:100%;min-width:0;height:38px;outline:none;border:none;color:var(--text);font-size:13px;background:transparent}
+.shortcutSearch:focus-within{border-color:var(--edit-accent);box-shadow:0 0 0 3px #2563eb19}
+.shortcutResults{flex:1;overflow-y:auto;overscroll-behavior:contain;border-block:1px solid #e2e8f0}
+.shortcutResults:focus-visible{outline:2px solid #93b4ec;outline-offset:-2px}
+.shortcutResults h3{margin:0;padding:9px 22px;background:#f1f5fa;color:#495f7d;font-size:11px;font-weight:650;letter-spacing:.065em;text-transform:uppercase}
+.shortcutResults ul{list-style:none;padding:3px 22px;margin:0}
+.shortcutsDialog li{min-height:40px;padding:7px 0;font-size:13px;line-height:1.45}
+.shortcutsDialog li+li{border-top:1px solid #eef2f7}
+.shortcutKeys{display:flex;align-items:center;gap:5px;font-size:11px;color:#667891;white-space:nowrap}
+.shortcutsDialog kbd{display:inline-block;min-width:24px;padding:2px 6px;border:1px solid #d5deea;border-bottom-width:2px;border-radius:5px;background:#f8fafc;color:#34465f;font:600 12px/1.45 "Segoe UI",sans-serif;text-align:center}
+.shortcutEmpty{padding:38px 16px;text-align:center;color:var(--muted);font-size:13px}
+.shortcutEmpty strong{display:block;color:var(--text);font-size:15px;margin-bottom:8px}
+.shortcutsDialog footer{padding:12px 20px;font-size:12px;color:var(--muted)}
+.shortcutsDialog footer kbd{margin-right:5px}
+@media(max-width:480px){
+  .shortcutsDialog header{padding:12px}
+  .shortcutsDialog h2{font-size:18px}
+  .shortcutSearch{margin:0 12px 12px}
+  .shortcutResults ul,.shortcutResults h3,.shortcutsDialog footer{padding-inline:14px}
+  .shortcutsDialog li{font-size:12px}
+  .shortcutKeys{gap:3px}
+}

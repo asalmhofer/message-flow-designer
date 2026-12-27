@@ -1,9 +1,9 @@
 import {test,expect} from '@playwright/test';
 import {diagram} from '../fixtures/diagram.js';
+import {saved} from './autosaveHelpers.js';
 
 const selected=page=>page.locator('.componentGroup.selected');
 const shape=(page,id)=>page.locator(`.componentGroup[data-id="${id}"] .componentShape`).first();
-const saved=page=>page.evaluate(()=>JSON.parse(localStorage.getItem('event-flow-designer-state-v1')));
 const next=page=>page.getByRole('button',{name:'Next message',exact:true});
 const phase=page=>page.locator('#playbackPhase');
 const tokenPoints=page=>page.locator('.messageToken circle').evaluateAll(nodes=>nodes.map(node=>[node.getAttribute('cx'),node.getAttribute('cy')]));

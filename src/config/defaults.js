@@ -4,6 +4,7 @@ export function defaultPreferences(){
   return {
     showGrid: true,
     snapToGrid: true,
+    smartGuides: true,
     animationSpeed: 'normal',
     animationMode: 'auto',
     defaultConnectorType: 'straight',

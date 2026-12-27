@@ -3,9 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { diagram } from '../fixtures/diagram.js';
 import {exportFile} from './exportHelpers.js';
+import {saved} from './autosaveHelpers.js';
 
 const key = 'event-flow-designer-state-v1';
-const saved = page => page.evaluate(key => JSON.parse(localStorage.getItem(key)), key);
 const flowData = async page => (await saved(page)).messageFlows;
 async function example(page){
   await page.goto('/');
@@ -166,6 +166,147 @@ test('pausing arrival freezes automatic progression and resumes it', async ({pag
   await page.clock.runFor(700);
   await expect(page.locator('#animStatus')).toContainText('processing');
 });
+async function renameDiagram(page, name){
+  await page.locator('#diagramName').fill(name);
+  await page.locator('#diagramName').press('Enter');
+}
+
+for(const [mode, url] of [['localhost','/'],['direct file',new URL('../../index.html',import.meta.url).href]]){
+  test(`an outdated tab can export edits and reload safely on ${mode}`, async ({page,context}, info) => {
+    await page.goto(url);
+    await importDiagram(page, diagram());
+    expect((await saved(page)).components).toHaveLength(2);
+    const other = await context.newPage();
+    await other.goto(page.url());
+    await expect(other.locator('.componentGroup')).toHaveCount(2);
+    await renameDiagram(other, 'Latest');
+    await expect(page.locator('#saveConflict')).toBeVisible();
+    await expect(page.locator('#saveStatus')).toHaveText('Autosave paused');
+    const latest = await saved(other);
+    const backup = () => other.evaluate(key => localStorage.getItem(key + '.backup'), key);
+    const previous = await backup();
+    expect(latest.settings.diagramFileName).toBe('Latest.json');
+    await renameDiagram(page, 'My copy');
+    await page.keyboard.press('Control+z');
+    await expect(page.locator('#diagramName')).toHaveValue('diagram');
+    await page.keyboard.press('Control+Shift+z');
+    await page.keyboard.press('Control+s');
+    await page.locator('#zoomInBtn').click();
+    const download = page.waitForEvent('download');
+    await page.getByRole('button',{name:'Export my changes'}).click();
+    const file = info.outputPath('my-copy.json');
+    await (await download).saveAs(file);
+    const exported = JSON.parse(await readFile(file,'utf8'));
+    expect(exported.settings.diagramFileName).toBe('My copy.json');
+    expect(exported.settings.zoom).toBeGreaterThan(latest.settings.zoom);
+    expect(exported.components).toEqual(latest.components);
+    expect(await saved(other)).toEqual(latest);
+    expect(await backup()).toBe(previous);
+    await page.getByRole('button',{name:'Reload latest version'}).click();
+    await expect(page.locator('#diagramName')).toHaveValue('Latest');
+    await expect(page.locator('#saveConflict')).toBeHidden();
+    await expect(page.locator('#undoBtn')).toBeDisabled();
+    await renameDiagram(page, 'After reload');
+    await expect(other.locator('#saveConflict')).toBeVisible();
+    expect((await saved(page)).settings.diagramFileName).toBe('After reload.json');
+  });
+}
+
+test('a legacy diagram stays intact when storage events and Web Locks are unavailable', async ({page,context}) => {
+  const legacy = diagram();
+  delete legacy.messageFlows[0].connectionStyle;
+  const raw = JSON.stringify(legacy,null,2);
+  await page.addInitScript(({key,raw}) => {
+    localStorage.setItem(key,raw);
+    Object.defineProperty(navigator,'locks',{value:undefined});
+    window.addEventListener('storage',event => event.stopImmediatePropagation());
+  },{key,raw});
+  await page.goto('/');
+  await expect(page.locator('.componentGroup')).toHaveCount(2);
+  await renameDiagram(page,'Legacy');
+  const updated = await saved(page);
+  expect(updated.schemaVersion).toBe(1);
+  expect(updated.messageFlows[0].connectionStyle).toBe('arc');
+  expect(await page.evaluate(key => localStorage.getItem(key + '.backup'),key)).toBe(raw);
+  const other = await context.newPage();
+  await other.goto('/');
+  await page.bringToFront();
+  await renameDiagram(other,'Newer');
+  expect((await saved(other)).settings.diagramFileName).toBe('Newer.json');
+  await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key)).settings.diagramFileName,key)).toBe('Newer.json');
+  await expect(page.locator('#saveConflict')).toBeHidden();
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('#saveConflict')).toBeVisible();
+  expect((await saved(other)).settings.diagramFileName).toBe('Newer.json');
+});
+
+test('simultaneous first saves pause the second tab and preserve its local edits', async ({page,context}) => {
+  await page.goto('/');
+  const other = await context.newPage();
+  await other.goto(page.url());
+  // Hold the first tab just inside its write lock, before any storage event.
+  await page.evaluate(() => {
+    const request = navigator.locks.request.bind(navigator.locks);
+    navigator.locks.request = (name,options,write) => request(name,options,async lock => {
+      await new Promise(resolve => { window.releaseTestLock = resolve; });
+      return write(lock);
+    });
+  });
+  await renameDiagram(page, 'First');
+  await page.waitForFunction(() => !!window.releaseTestLock);
+  try{
+    await renameDiagram(other, 'Second');
+    await expect(other.locator('#saveConflict')).toBeVisible();
+    expect(await other.evaluate(key => localStorage.getItem(key),key)).toBeNull();
+  }finally{
+    await page.evaluate(() => window.releaseTestLock());
+  }
+  await expect(page.locator('#saveStatus')).toHaveText('Saved on this device');
+  await expect(other.locator('#saveConflict')).toBeVisible();
+  await expect(other.locator('#diagramName')).toHaveValue('Second');
+  expect(await page.evaluate(key => localStorage.getItem(key + '.backup'),key)).toBeNull();
+  expect((await saved(page)).settings.diagramFileName).toBe('First.json');
+});
+
+test('presentation blocks editing and context menus but preserves navigation and editor history', async ({page}) => {
+  await page.goto('/');
+  const data = diagram();
+  data.messageFlows[1].timing = 'afterPrevious';
+  await importDiagram(page, data);
+  await expect(page.locator('.componentGroup')).toHaveCount(2);
+  await renameDiagram(page, 'Renamed');
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('#redoBtn')).toBeEnabled();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+c');
+  await page.locator('#presentationBtn').click();
+  await expect(page.locator('.componentGroup[tabindex]')).toHaveCount(0);
+  await page.locator('.componentGroup').last().click({button:'right'});
+  await expect(page.locator('#contextMenu')).toBeHidden();
+  await page.locator('.flowPath').first().dispatchEvent('contextmenu');
+  await expect(page.locator('#contextMenu')).toBeHidden();
+  for(const key of ['Control+v','Control+z','Control+y','Meta+Shift+z','Control+a','Delete','Meta+a','Backspace','Control+x']){
+    await page.keyboard.press(key);
+    await expect(page.locator('body')).toHaveClass(/presentation/);
+    await expect(page.locator('.componentGroup')).toHaveCount(2);
+    await expect(page.locator('.componentGroup.selected')).toHaveCount(0);
+  }
+  const view = page.locator('#viewport');
+  const before = await view.getAttribute('transform');
+  await page.keyboard.press('Control+=');
+  await expect(view).not.toHaveAttribute('transform',before);
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#presentationMessage')).toHaveText('Accepted');
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('#presentationMessage')).toHaveText('Submit order');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#diagramName')).toHaveValue('diagram');
+  await page.keyboard.press('Control+Shift+z');
+  await expect(page.locator('#diagramName')).toHaveValue('Renamed');
+  await page.keyboard.press('Control+v');
+  await expect(page.locator('.componentGroup')).toHaveCount(4);
+});
+
 test('corrupt autosave is retained until the recovery action succeeds', async ({page}) => {
   await page.addInitScript(({key,backup}) => {
     if(!sessionStorage.getItem('seeded')){

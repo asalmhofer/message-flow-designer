@@ -2,8 +2,7 @@ import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {diagram} from '../fixtures/diagram.js';
 import {exportFile} from './exportHelpers.js';
-const key='event-flow-designer-state-v1';
-const saved=page=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
+import {saved} from './autosaveHelpers.js';
 async function seed(page,flow=false,component={}){
   const data=diagram();data.components[0].shape='roundedRectangle';data.settings={...data.settings,zoom:1,panX:0,panY:0};
   Object.assign(data.components[0],component);
@@ -79,6 +78,7 @@ test('custom font sizes validate, persist, and scale UML labels and details',asy
   await expect(web(page).locator('.elementText').filter({hasText:'«service»'})).toHaveCSS('font-size','22px');
   await expect(web(page).locator('.elementText').filter({hasText:'Processes orders'})).toHaveCSS('font-size','24px');
   await font.fill('35');await font.press('Escape');await expect(font).toHaveValue('28');
+  expect((await saved(page)).components[0].fontSize).toBe(28);
   await page.reload();await web(page).locator('.componentShape').first().click();await expect(font).toHaveValue('28');
   await expect(web(page).locator('.elementText').filter({hasText:'Web UI'})).toHaveCSS('font-size','28px');
 });

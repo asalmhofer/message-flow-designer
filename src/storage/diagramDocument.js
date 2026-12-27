@@ -30,6 +30,28 @@
     return { ...value, x:number(value.x, undefined, `${label} x`), y:number(value.y, undefined, `${label} y`) };
   }
 
+  // Only edits and imports renumber steps. Reading a diagram must never change timing.
+  function numberSteps(flows){
+    flows.forEach((flow,index) => {
+      flow.sequenceNumber = index + 1;
+      if(!index || flow.timing !== 'withPrevious') flow.timing = 'afterPrevious';
+    });
+    return flows;
+  }
+
+  function orderedSteps(flows){
+    // Older diagrams used 1, 1.1, 1.2, … for messages in the same group.
+    const steps = flows.map((flow,index) => {
+      const raw = String(flow.sequenceNumber ?? index + 1).trim();
+      const parts = /^(\d+)\.(\d+)$/.exec(raw);
+      return {flow:{...flow}, major:Number(parts ? parts[1] : raw), sub:parts ? Number(parts[2]) : 0, legacy:!!parts};
+    }).sort((a,b) => a.major - b.major || a.sub - b.sub);
+    for(let i=1;i<steps.length;i++){
+      if(steps[i].legacy && steps[i].major === steps[i-1].major) steps[i].flow.timing = 'withPrevious';
+    }
+    return numberSteps(steps.map(step => step.flow));
+  }
+
   function normalizeDiagram(input){
     requireObject(input, 'Diagram');
     if(input.schemaVersion !== undefined && input.schemaVersion !== 1) throw new Error(`Unsupported diagram schema version: ${input.schemaVersion}`);
@@ -79,8 +101,10 @@
       if(!ids.has(f.sourceComponentId) || !ids.has(f.targetComponentId)) throw new Error(`Flow ${f.id} references a missing component.`);
       const order = f.sequenceNumber ?? index + 1;
       if(!String(order).trim() || !Number.isFinite(Number(order)) || Number(order) <= 0) throw new Error(`Flow ${f.id} needs a positive sequence number.`);
-      if(orders.has(Number(order))) throw new Error(`Duplicate sequence number: ${order}`);
-      orders.add(Number(order));
+      const substep = /^(\d+)\.(\d+)$/.exec(String(order).trim());
+      const orderKey = substep && Number(substep[2]) ? Number(substep[1]) + '.' + Number(substep[2]) : Number(order);
+      if(orders.has(orderKey)) throw new Error(`Duplicate sequence number: ${order}`);
+      orders.add(orderKey);
       if(f.connectionStyle !== undefined && !routes.includes(f.connectionStyle)) throw new Error(`Unsupported connection style: ${f.connectionStyle}`);
       if(f.timing !== undefined && !['withPrevious', 'afterPrevious'].includes(f.timing)) throw new Error(`Unsupported flow timing: ${f.timing}`);
       if(f.style !== undefined) requireObject(f.style, 'Flow style');
@@ -101,7 +125,7 @@
     });
     if(data.settings !== undefined) requireObject(data.settings, 'Settings');
     const settings = data.settings || {};
-    for(const field of ['showGrid','snapToGrid','flowPanelOpen','presentationImagePanelOpen','presentationPanelOpen','showInactiveConnectionsInPresentation','showTokenMessageInPresentation','showProcessingActionInPresentation','loopAnimation','focusSelectedFlow']){
+    for(const field of ['showGrid','snapToGrid','smartGuides','flowPanelOpen','presentationImagePanelOpen','presentationPanelOpen','showInactiveConnectionsInPresentation','showTokenMessageInPresentation','showProcessingActionInPresentation','loopAnimation','focusSelectedFlow']){
       if(settings[field] !== undefined && typeof settings[field] !== 'boolean') throw new Error(`${field} must be true or false.`);
     }
     for(const [field, allowed] of Object.entries({ presentationPanelTab:['details','flow'], diagramTheme:['technical','soft','monochrome','custom'], diagramPalette:['blue','teal','violet'], animationMode:['step','auto'], defaultShape:shapes, defaultConnectionStyle:routes, activeCanvasMode:['select','pan','connect'] })){
@@ -122,10 +146,13 @@
   function createAutosaveRepository(getStorage, key){
     let previous = null;
     let recovery = null;
+    let conflict = false;
     function load(){
       const storage = getStorage();
       const raw = storage.getItem(key);
-      if(!raw) return { document:null };
+      previous = recovery = null;
+      conflict = false;
+      if(raw === null) return { document:null };
       try{
         const document = normalizeDiagram(JSON.parse(raw));
         previous = raw;
@@ -143,24 +170,28 @@
         return { document:null, error, recovered:false };
       }
     }
-    function save(document){
-      if(recovery !== null) throw new Error('Autosave paused: download recovery data or resume autosave.');
+    // Compare the actual stored bytes, including a damaged primary during recovery.
+    // Once stale, only an explicit load can give this tab a new baseline.
+    function checkForConflict(anotherWriter=false){
+      if(!conflict) conflict = anotherWriter || getStorage().getItem(key) !== (recovery ?? previous);
+      return conflict;
+    }
+    function write(document, resume){
+      if(checkForConflict()) throw new Error('Another tab changed the saved diagram.');
+      if(recovery !== null && !resume) throw new Error('Autosave paused: download recovery data or resume autosave.');
       const raw = JSON.stringify(normalizeDiagram(document));
-      if(raw === previous) return;
+      if(raw === previous && recovery === null) return;
       const storage = getStorage();
+      if(recovery !== null) storage.setItem(`${key}.recovery`, recovery);
       if(previous !== null) storage.setItem(`${key}.backup`, previous);
       storage.setItem(key, raw);
       previous = raw;
+      recovery = null;
     }
-    function resume(document){
-      if(recovery !== null){
-        // Do not replace the damaged original until its recovery copy is stored.
-        getStorage().setItem(`${key}.recovery`, recovery);
-        recovery = null;
-      }
-      save(document);
-    }
-    return { load, save, resume, recoveryText:() => recovery };
+    return {
+      load, checkForConflict, conflicted:() => conflict, recoveryText:() => recovery,
+      save:document => write(document,false), resume:document => write(document,true)
+    };
   }
-  root.MessageFlowDocuments = Object.freeze({ shapes, normalizeDiagram, createAutosaveRepository });
+  root.MessageFlowDocuments = Object.freeze({ shapes, normalizeDiagram, orderedSteps, numberSteps, createAutosaveRepository });
 })(globalThis);

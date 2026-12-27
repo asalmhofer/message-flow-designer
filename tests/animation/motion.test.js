@@ -1,8 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../../src/animation/motion.js';
+import '../../src/animation/transferLayout.js';
 
 const {transferDuration,travelProgress} = globalThis.MessageFlowMotion;
+
+test('presentation deduplicates exact message names and routes independently',()=>{
+  const flows=['Submit','Submit','submit','Submit'].map((messageText,i)=>({
+    messageText,sourceComponentId:'A',targetComponentId:i===1?'B':'C'
+  }));
+  assert.deepEqual(globalThis.MessageFlowMotion.summary(flows,id=>id),{
+    name:'Submit | submit',route:'A → C | A → B'
+  });
+});
+
+test('stacked token names avoid each other and the dots at both edges of the viewport',()=>{
+  const view={x:20,y:10,width:500,height:300};
+  for(const point of [{x:30,y:20},{x:500,y:300},{x:250,y:140}]){
+    const items=[1,2,3,4].map(id=>({id,point,radius:7,width:100+id*20,height:id%2?46:29}));
+    const boxes=[...globalThis.MessageFlowTransferLayout.labels(items,view,1).values()];
+    assert.equal(boxes.length,items.length);
+    for(const [i,box] of boxes.entries()){
+      assert.ok(box.x>=view.x && box.x+box.width<=view.x+view.width);
+      assert.ok(box.y>=view.y && box.y+box.height<=view.y+view.height);
+      assert.ok(box.y>point.y+7 || box.y+box.height<point.y-7);
+      for(const other of boxes.slice(0,i)) assert.ok(box.y>other.y+other.height || box.y+box.height<other.y);
+    }
+  }
+});
 
 test('distance adjusts short and long transfers without changing ordinary paths',()=>{
   assert.equal(transferDuration(1000,[80]),750);

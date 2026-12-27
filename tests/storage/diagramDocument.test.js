@@ -51,6 +51,29 @@ test('fills missing legacy dimensions and preserves decimal sub-step order for m
   assert.equal(result.components[0].width, 160);
   assert.equal(result.messageFlows[1].sequenceNumber, '1.1');
 });
+test('out-of-order v1 steps are sorted before timing is applied, without changing the input', () => {
+  const steps = [
+    {id:'second',sequenceNumber:'20',timing:'withPrevious'},
+    {id:'third',sequenceNumber:30,timing:'afterPrevious'},
+    {id:'first',sequenceNumber:10,timing:'withPrevious'}
+  ];
+  const original=structuredClone(steps);
+  const ordered=globalThis.MessageFlowDocuments.orderedSteps(steps);
+  assert.deepEqual(ordered.map(f=>[f.id,f.sequenceNumber,f.timing]),[
+    ['first',1,'afterPrevious'],['second',2,'withPrevious'],['third',3,'afterPrevious']
+  ]);
+  assert.deepEqual(steps,original);
+});
+test('legacy decimal substeps sort numerically and preserve simultaneous groups during migration', () => {
+  const data=diagram();
+  data.messageFlows=['1.10','2','1.2','1.1','1'].map(sequenceNumber=>({
+    ...data.messageFlows[0],id:'f'+sequenceNumber,sequenceNumber
+  }));
+  const result=importProjectFromText(JSON.stringify(data));
+  assert.deepEqual(result.flowSteps.map(step=>[step.id,step.executionMode]),[
+    ['f1','afterPrevious'],['f1.1','withPrevious'],['f1.2','withPrevious'],['f1.10','withPrevious'],['f2','afterPrevious']
+  ]);
+});
 test('autosave keeps a previous valid document and recovers without overwriting damaged data', () => {
   const storage = memoryStorage();
   const repository = createAutosaveRepository(() => storage, 'diagram');
@@ -66,6 +89,59 @@ test('autosave keeps a previous valid document and recovers without overwriting 
   reopened.resume(edited);
   assert.equal(storage.getItem('diagram.recovery'), '{broken');
   assert.equal(JSON.parse(storage.getItem('diagram')).components[0].name, 'Changed');
+});
+test('a stale tab cannot overwrite the primary or backup even before the storage event', () => {
+  const storage = memoryStorage();
+  const first = createAutosaveRepository(() => storage, 'diagram');
+  const second = createAutosaveRepository(() => storage, 'diagram');
+  first.load();
+  first.save(diagram());
+  const original = storage.getItem('diagram');
+  second.load();
+  const edited = diagram();
+  edited.components[0].name = 'Newer diagram';
+  first.save(edited);
+  const latest = storage.getItem('diagram');
+  assert.throws(() => second.save(diagram()), /Another tab/);
+  assert.equal(second.conflicted(), true);
+  assert.throws(() => second.resume(diagram()), /Another tab/);
+  assert.equal(storage.getItem('diagram'), latest);
+  assert.equal(storage.getItem('diagram.backup'), original);
+  assert.equal(second.load().document.components[0].name, 'Newer diagram');
+  assert.equal(second.conflicted(), false);
+  second.save(diagram());
+  assert.equal(storage.getItem('diagram.backup'), latest);
+});
+test('creation and removal in another tab pause saving until an explicit reload', () => {
+  const storage = memoryStorage();
+  const repository = createAutosaveRepository(() => storage, 'diagram');
+  repository.load();
+  storage.setItem('diagram', JSON.stringify(diagram()));
+  assert.equal(repository.checkForConflict(), true);
+  storage.setItem('diagram', null);
+  assert.throws(() => repository.save(diagram()), /Another tab/);
+  repository.load();
+  repository.save(diagram());
+  storage.setItem('diagram', null);
+  assert.throws(() => repository.save(diagram()), /Another tab/);
+  assert.equal(storage.getItem('diagram'), null);
+});
+test('recovery restores an unchanged backup once and cannot replace a repair in another tab', () => {
+  const storage = memoryStorage();
+  const first = createAutosaveRepository(() => storage, 'diagram');
+  const second = createAutosaveRepository(() => storage, 'diagram');
+  first.save(diagram());
+  const valid = storage.getItem('diagram');
+  storage.setItem('diagram.backup', valid);
+  storage.setItem('diagram', '{damaged');
+  const restored = first.load().document;
+  second.load();
+  first.resume(restored);
+  assert.equal(storage.getItem('diagram'), valid);
+  assert.equal(storage.getItem('diagram.recovery'), '{damaged');
+  assert.throws(() => second.resume(diagram()), /Another tab/);
+  assert.equal(storage.getItem('diagram'), valid);
+  assert.equal(second.recoveryText(), '{damaged');
 });
 test('storage failures preserve the saved document and allow retry', () => {
   const storage = memoryStorage();
