@@ -43,13 +43,29 @@
     function close(cancel=false){
       if(!session)return;
       const previous=session;session=null;picker.remove();picker=null;
-      if(cancel){previous.items.forEach(({model,original})=>{for(const key of [previous.key,previous.opacityKey]){if(original[key]===undefined)delete model[key];else model[key]=original[key];}});preview();}
-      else if(previous.changed){const c=previous.items[0].model[previous.key];if(c&&c!=='transparent')recent=[c,...recent.filter(x=>x!==c)].slice(0,7);try{localStorage.setItem('message-flow-recent-colours',JSON.stringify(recent));}catch{ /* Optional preference. */ }commit();}
+      if(cancel || !previous.changed){
+        previous.items.forEach(({model,original,discard})=>{
+          for(const key of [previous.key,previous.opacityKey]){
+            if(original[key]===undefined)delete model[key];
+            else model[key]=original[key];
+          }
+          discard?.();
+        });
+        if(previous.changed)preview();
+      }else{
+        const c=previous.items[0].model[previous.key];
+        if(c&&c!=='transparent')recent=[c,...recent.filter(x=>x!==c)].slice(0,7);
+        try{localStorage.setItem('message-flow-recent-colours',JSON.stringify(recent));}catch{ /* Optional preference. */ }
+        const changed=previous.items.some(({model,original})=>model[previous.key]!==original[previous.key]);
+        commit(changed?previous.key:previous.opacityKey);
+      }
       refresh();if(previous.trigger.isConnected)previous.trigger.focus({preventScroll:true});
     }
     function show(trigger,key=trigger.dataset.color,opacityKey=trigger.dataset.opacity,label=trigger.getAttribute('aria-label')){
       close();
-      session={key,opacityKey,trigger,changed:false,items:targets().map(model=>({model,original:{[key]:model[key],[opacityKey]:model[opacityKey]}}))};
+      session={key,opacityKey,trigger,changed:false,items:getTargets(true).map(({model,discard})=>({
+        model,discard,original:{[key]:model[key],[opacityKey]:model[opacityKey]}
+      }))};
       const current=value(key),alpha=value(opacityKey) ?? 1;
       picker=document.createElement('div');picker.className='inspectorPicker';picker.setAttribute('role','dialog');picker.setAttribute('aria-label',label);
       picker.innerHTML=`<div class="pickerHeading"><strong>${escape(label)}</strong><button type="button" data-picker-close aria-label="Apply colour and close">${root.MessageFlowIcons.svg('check')}</button></div><div class="pickerPalette" aria-label="Palette">${palette.map(c=>`<button type="button" data-swatch="${c}" style="--chip:${c}" aria-label="Use ${c}"></button>`).join('')}</div>${recent.length?`<span class="pickerLabel">Recent</span><div class="pickerPalette">${recent.map(c=>`<button type="button" data-swatch="${escape(c)}" style="--chip:${escape(c)}" aria-label="Recent ${escape(c)}"></button>`).join('')}</div>`:''}<div class="pickerCustom"><input type="color" aria-label="Custom colour" value="${colour(current)}"><label>HEX<input type="text" data-hex aria-label="HEX colour" spellcheck="false" value="${colour(current).toUpperCase()}" maxlength="7"></label></div><label class="pickerOpacity">Opacity <output>${Math.round(alpha*100)}%</output><input type="range" min="0" max="100" value="${Math.round(alpha*100)}" aria-label="Colour opacity"></label>${key==='fillColor'?'<button type="button" data-transparent class="transparentChoice">No fill</button>':''}<div class="pickerFooter"><button type="button" data-picker-cancel>Cancel</button><button type="button" data-picker-close class="primary">Done</button></div>`;
@@ -79,10 +95,10 @@
     panel.addEventListener('click',e=>{
       const trigger=e.target.closest('[data-color]'),button=e.target.closest('button[data-appearance]');
       if(trigger){e.stopImmediatePropagation();show(trigger);}
-      if(button){e.stopImmediatePropagation();targets().forEach(t=>t[button.dataset.appearance]=button.dataset.value);preview();commit();refresh();}
+      if(button){e.stopImmediatePropagation();targets().forEach(t=>t[button.dataset.appearance]=button.dataset.value);preview();commit(button.dataset.appearance);refresh();}
       if(e.target.closest('[data-reset-appearance]')){e.stopImmediatePropagation();reset();}
     });
-    panel.addEventListener('change',e=>{const key=e.target.dataset.appearance;if(!key)return;e.stopImmediatePropagation();if(!e.target.checkValidity()){e.target.reportValidity();return;}if(!e.target.value)return;const v=e.target.value;targets().forEach(t=>t[key]=['borderWidth','thickness','fontSize','fontWeight'].includes(key)?Number(v):v);preview();commit();});
+    panel.addEventListener('change',e=>{const key=e.target.dataset.appearance;if(!key)return;e.stopImmediatePropagation();if(!e.target.checkValidity()){e.target.reportValidity();return;}if(!e.target.value)return;const v=e.target.value;targets().forEach(t=>t[key]=['borderWidth','thickness','fontSize','fontWeight'].includes(key)?Number(v):v);preview();commit(key);});
     panel.addEventListener('keydown',e=>{if(e.target.dataset.appearance!=='fontSize')return;if(e.key==='Enter'){e.preventDefault();e.target.blur();}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();e.target.value=value('fontSize') ?? '';e.target.blur();}});
     panel.addEventListener('input',e=>{if(e.target.dataset.appearance)e.stopImmediatePropagation();});
     return {html,close,refresh,show,value,isOpen:()=>!!session};

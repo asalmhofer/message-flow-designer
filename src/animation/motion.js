@@ -1,6 +1,23 @@
 /* Shared by the direct-open runtime and unit tests. Distances are diagram units. */
 (function(root){
   'use strict';
+  // Durations are milliseconds. Departure timings are fractions of a transfer.
+  const timing=Object.freeze({
+    fastest:550,slowest:2600,departure:.08,departurePulse:.16,
+    arrived:650,arrivalPulse:430,processing:900,loopHold:900,exportHold:1000
+  });
+  function normalizeSpeed(value){
+    if(typeof value==='string'){
+      const preset={slow:25,normal:50,fast:82}[value.toLowerCase()];
+      if(typeof preset==='number')return preset;
+    }
+    const speed=Number(value);
+    return Number.isFinite(speed)?Math.max(1,Math.min(100,Math.round(speed))):50;
+  }
+  function durationForAnimationSpeed(value){
+    const ratio=(normalizeSpeed(value)-1)/99;
+    return Math.round(timing.slowest-ratio*(timing.slowest-timing.fastest));
+  }
   function groups(flows){
     const result=[];
     for(const flow of flows){
@@ -26,8 +43,8 @@
   }
   function travelProgress(progress){
     // Reserve the opening 8% for the departure cue, then ease into travel.
-    const t = Math.max(0,Math.min(1,(progress - .08) / .92));
+    const t = Math.max(0,Math.min(1,(progress-timing.departure)/(1-timing.departure)));
     return t < .5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2;
   }
-  root.MessageFlowMotion = Object.freeze({groups,summary,transferDuration,travelProgress});
+  root.MessageFlowMotion = Object.freeze({timing,normalizeSpeed,durationForAnimationSpeed,groups,summary,transferDuration,travelProgress});
 })(globalThis);

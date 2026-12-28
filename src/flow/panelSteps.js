@@ -53,5 +53,28 @@
     return {source,target,timing:parallel?'withPrevious':'afterPrevious'};
   }
 
-  root.MessageFlowPanelSteps=Object.freeze({project,duplicate,moveGroup,insertion});
+  // Only top-level fields change in the step editor. Preserve the original
+  // list for cancellation and share immutable image strings and geometry.
+  function draft(flows,insert){
+    const rows=flows.map(flow=>({...flow}));
+    if(insert)rows.splice(insert.index,0,insert.flow);
+    return rows;
+  }
+
+  function move(flows,id,direction){
+    const index=flows.findIndex(flow=>flow.id===id);
+    if(index<0 || !flows[index+direction])return null;
+    const next=flows.slice();
+    const [item]=next.splice(index,1);
+    next.splice(index+direction,0,item);
+    return next;
+  }
+
+  // A deleted leader must not join its remaining messages to another group.
+  function retain(groups,keep){
+    return groups.flatMap(group=>group.filter(keep)
+      .map((flow,index)=>({...flow,timing:index?'withPrevious':'afterPrevious'})));
+  }
+
+  root.MessageFlowPanelSteps=Object.freeze({project,duplicate,moveGroup,insertion,draft,move,retain});
 })(globalThis);

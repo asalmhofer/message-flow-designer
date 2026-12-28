@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { diagram } from '../fixtures/diagram.js';
 import {exportFile} from './exportHelpers.js';
-import {saved} from './autosaveHelpers.js';
+import {saved,stored} from './autosaveHelpers.js';
 
 const key = 'event-flow-designer-state-v1';
 const flowData = async page => (await saved(page)).messageFlows;
@@ -183,7 +183,7 @@ for(const [mode, url] of [['localhost','/'],['direct file',new URL('../../index.
     await expect(page.locator('#saveConflict')).toBeVisible();
     await expect(page.locator('#saveStatus')).toHaveText('Autosave paused');
     const latest = await saved(other);
-    const backup = () => other.evaluate(key => localStorage.getItem(key + '.backup'), key);
+    const backup = async () => (await stored(other)).backup;
     const previous = await backup();
     expect(latest.settings.diagramFileName).toBe('Latest.json');
     await renameDiagram(page, 'My copy');
@@ -218,6 +218,7 @@ test('a legacy diagram stays intact when storage events and Web Locks are unavai
   const raw = JSON.stringify(legacy,null,2);
   await page.addInitScript(({key,raw}) => {
     localStorage.setItem(key,raw);
+    Object.defineProperty(window,'indexedDB',{value:undefined});
     Object.defineProperty(navigator,'locks',{value:undefined});
     window.addEventListener('storage',event => event.stopImmediatePropagation());
   },{key,raw});
@@ -229,6 +230,7 @@ test('a legacy diagram stays intact when storage events and Web Locks are unavai
   expect(updated.messageFlows[0].connectionStyle).toBe('arc');
   expect(await page.evaluate(key => localStorage.getItem(key + '.backup'),key)).toBe(raw);
   const other = await context.newPage();
+  await other.addInitScript(()=>Object.defineProperty(window,'indexedDB',{value:undefined}));
   await other.goto('/');
   await page.bringToFront();
   await renameDiagram(other,'Newer');
@@ -257,14 +259,14 @@ test('simultaneous first saves pause the second tab and preserve its local edits
   try{
     await renameDiagram(other, 'Second');
     await expect(other.locator('#saveConflict')).toBeVisible();
-    expect(await other.evaluate(key => localStorage.getItem(key),key)).toBeNull();
+    expect((await stored(other)).current).toBeNull();
   }finally{
     await page.evaluate(() => window.releaseTestLock());
   }
   await expect(page.locator('#saveStatus')).toHaveText('Saved on this device');
   await expect(other.locator('#saveConflict')).toBeVisible();
   await expect(other.locator('#diagramName')).toHaveValue('Second');
-  expect(await page.evaluate(key => localStorage.getItem(key + '.backup'),key)).toBeNull();
+  expect((await stored(page)).backup).toBeNull();
   expect((await saved(page)).settings.diagramFileName).toBe('First.json');
 });
 

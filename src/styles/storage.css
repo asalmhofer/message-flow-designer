@@ -1,0 +1,39 @@
+.storageDialog{width:min(462px,calc(100vw - 24px));max-width:100%;max-height:calc(100dvh - 26px);padding:0;border:1px solid var(--workspace-border);border-radius:16px;box-shadow:0 24px 90px #14203944;color:var(--text);font-size:13px;line-height:1.55}
+.storageDialog[open]{display:flex;flex-direction:column}
+.storageDialog::backdrop{background:#14203966;backdrop-filter:blur(2px)}
+.storageDialog header,.storageDialog footer,.storageDialog h3,.storageTotal,.storageOverview dl div{display:flex;align-items:center;gap:9px}
+.storageDialog header,.storageDialog footer{padding:14px 20px;flex-shrink:0}
+.storageDialog header{border-bottom:1px solid #e6ecf4}
+.storageDialog header button{margin-left:auto;border-color:transparent}
+.storageDialog .storageIcon{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:#e8f0ff;color:#2156c7}
+.storageIcon .uiIcon{width:20px;height:20px}
+.storageDialog h2,.storageDialog h3,.storageDialog p,.storageDialog dl,.storageDialog dd{margin:0}
+.storageDialog h2{font-size:18px;letter-spacing:-.3px}
+.storageDialog h3{font-size:14px;margin-bottom:5px;gap:6px}
+.storageBody{padding:18px 22px;overflow:auto;display:grid;gap:17px}
+.storageBody p{color:#516178}
+.storageOverview{--storage-a:#326adb;--storage-b:#0b948a;--storage-c:#8b70c3}
+.storageTotal,.storageOverview dl div{justify-content:space-between}
+.storageTotal{font-size:12px;color:#516178}
+.storageTotal strong{display:block;color:var(--text);font-size:27px;font-weight:650;letter-spacing:-.6px;line-height:1.35}
+.storageTotal span{border:1px solid #d5e0ef;background:#f3f7fc;color:#425875;padding:3px 9px;border-radius:7px;font-size:12px;font-weight:600}
+.storageMeter{height:10px;border-radius:10px;overflow:hidden;background:#e8eef5;display:flex;margin:14px 0}
+.storageMeter i{flex-basis:0}
+.storageOverview dt::before{content:"";display:inline-block;width:9px;height:9px;margin-right:9px;border-radius:3px}
+.storageMeter i:first-child,.storageOverview dl div:first-child dt::before{background:var(--storage-a)}
+.storageMeter i:nth-child(2),.storageOverview dl div:nth-child(2) dt::before{background:var(--storage-b)}
+.storageMeter i:last-child,.storageOverview dl div:last-child dt::before{background:var(--storage-c)}
+.storageOverview dl div{padding:3px 0}
+.storageOverview dd{font-weight:600;font-variant-numeric:tabular-nums}
+.storageDialog .storageNote{font-size:12px;color:var(--muted);margin-top:7px}
+.storageImages,.storageCopies{padding-top:14px;border-top:1px solid #e6ecf4}
+.storageCopies button{color:#2457b8;font-weight:600;font-size:12px;margin:2px 3px 2px 0;white-space:normal;line-height:1.4}
+.storageDialog .storageLarge,.storageDialog .storageWarning,.storageDialog .storageResult:not(:empty){border-radius:8px;padding:8px 11px;background:#fff6e2;color:#85420d}
+.storageDialog .storageLarge{margin-top:8px}
+.storageResult:empty{display:none}
+.storageDialog .storageHelp{font-size:12px}
+.storageDialog footer{border-top:1px solid #e6ecf4;justify-content:flex-end;background:#f8fafc}
+.storageDialog footer button{font-weight:600;min-height:34px;padding-inline:14px}
+.storageDialog .storageDone{color:white;background:#235cce;border-color:#235cce}
+.storageDialog .storageDone:hover{background:#1749ad}
+@media(max-width:440px){.storageBody,.storageDialog header,.storageDialog footer{padding:14px}}

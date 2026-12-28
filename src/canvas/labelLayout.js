@@ -5,6 +5,11 @@
     return Math.max(0, Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x))
       * Math.max(0, Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y));
   }
+  // Increasing absolute distance permits early exit when even zero overlap
+  // cannot beat the current placement.
+  const shiftsX=[0,-32,32,-80,80,-144,144];
+  const shiftsY=[0,-32,32,-64,64,-96,96,-128,128];
+  const reachX=Math.max(...shiftsX),reachY=Math.max(...shiftsY);
   function layoutLabels(items, obstacles=[]){
     const occupied = obstacles.map(b => ({x:b.x-8,y:b.y-8,width:b.width+16,height:b.height+16}));
     const result = new Map();
@@ -16,10 +21,17 @@
     }
     for(const item of items.filter(item => !item.offset)){
       let best, score = Infinity;
-      for(const dy of [0,-32,32,-64,64,-96,96,-128,128]){
-        for(const dx of [0,-32,32,-80,80,-144,144]){
+      // Only nearby boxes can intersect a candidate. Keep the original order
+      // when adding overlap costs so ties resolve identically during a drag.
+      const min=box(item,-reachX,-reachY),max=box(item,reachX,reachY);
+      const nearby=occupied.filter(b=>b.x<max.x+max.width && b.x+b.width>min.x &&
+        b.y<max.y+max.height && b.y+b.height>min.y);
+      for(const dy of shiftsY){
+        if(dy*dy>=score)break;
+        for(const dx of shiftsX){
+          if(dx*dx+dy*dy>=score)break;
           const candidate = box(item,dx,dy);
-          const cost = occupied.reduce((sum,other) => sum+overlap(candidate,other),0)*100 + dx*dx+dy*dy;
+          const cost = nearby.reduce((sum,other) => sum+overlap(candidate,other),0)*100 + dx*dx+dy*dy;
           if(cost < score){ best = candidate; score = cost; }
         }
       }

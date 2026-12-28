@@ -8,7 +8,9 @@
     const list=find('flowList'),search=find('flowSearch');
     const views=pane.querySelectorAll('[data-flow-view]');
     const collapsed=new Set(),filteredCollapsed=new Set();
-    let compact=false,partial=false,filtered=false;
+    let compact=false,partial=false,filtered=false,previous=null;
+    const rows=new Map(),groupsById=new Map();
+    function invalidate(){previous=null;}
     try{compact=localStorage.getItem(preference)==='compact';}catch{ /* Optional preference. */ }
 
     function changed(){
@@ -34,6 +36,7 @@
       const set=filtered?filteredCollapsed:collapsed;
       if(set.has(key))set.delete(key);
       else set.add(key);
+      invalidate();
       refresh();
     });
 
@@ -62,7 +65,29 @@
         ${visible.map((flow,i)=>row(flow)+(i<visible.length-1?slot(flow):'')).join('')}
       </div>`;
     }
-    function render({components,groups,active,selected,canAdd,item}){
+    function render({components,groups,active,selected,expanded,canAdd,item}){
+      // Playback, selection and viewport changes leave the card contents intact.
+      // Compare individual values because the editor mutates steps in place.
+      const inputs=[groups,search.value,compact,expanded,canAdd,components.length];
+      for(const c of components)inputs.push(c.id,c.name);
+      for(const group of groups)for(const flow of group){
+        inputs.push(flow.sourceComponentId,flow.targetComponentId,flow.messageText,flow.hiddenInDrawingMode,flow.actionText);
+        if(flow.id===expanded)inputs.push(flow.notes,flow.processingImageDataUrl,!!flow.labelOffset);
+      }
+      if(previous && inputs.length===previous.length && inputs.every((value,i)=>value===previous[i])){
+        for(const [id,row] of rows){
+          row.classList.toggle('activeAnim',active.has(id));
+          row.classList.toggle('selected',selected===id);
+        }
+        for(const group of groupsById.values()){
+          const summary=group.querySelector('.foldedSummary');
+          if(!summary)continue;
+          summary.classList.toggle('playing',!!group.querySelector('.activeAnim'));
+          summary.classList.toggle('selected',!!group.querySelector('.flowItem.selected'));
+        }
+        return;
+      }
+      previous=inputs;
       const model=root.MessageFlowPanelSteps.project(groups,components,search.value);
       partial=model.partial;
       filtered=model.filtered;
@@ -88,17 +113,22 @@
           return html+(i<results.length-1?slot(group.at(-1)):'');
         }).join('');
       }
+      rows.clear();
+      groupsById.clear();
+      for(const node of list.querySelectorAll('.flowItem'))rows.set(node.dataset.flowId,node);
+      for(const node of list.querySelectorAll('.parallelGroup'))groupsById.set(node.dataset.groupId,node);
       if(action && (rowKey || groupKey)){
         const container=rowKey?findRow(rowKey):findGroup(groupKey);
         [...container?.querySelectorAll('[data-action]') || []].find(b=>b.dataset.action===action)?.focus({preventScroll:true});
       }
     }
-    const findRow=id=>[...list.querySelectorAll('.flowItem')].find(row=>row.dataset.flowId===id);
-    const findGroup=id=>[...list.querySelectorAll('.parallelGroup')].find(group=>group.dataset.groupId===id);
+    const findRow=id=>rows.get(id);
+    const findGroup=id=>groupsById.get(id);
     function reveal(id){
       const group=findRow(id)?.closest('.parallelGroup.collapsed');
       if(group){
         (filtered?filteredCollapsed:collapsed).delete(group.dataset.groupId);
+        invalidate();
         refresh();
       }
       const row=findRow(id);
@@ -106,9 +136,10 @@
       return row;
     }
     function newDiagram(){
+      invalidate();
       search.value='';filteredCollapsed.clear();collapsed.clear();list.parentElement.scrollTop=0;
     }
-    return {render,newDiagram,reveal,findGroup,findRow,locked:()=>partial};
+    return {render,newDiagram,reveal,findGroup,findRow,invalidate,rows:()=>rows.values(),locked:()=>partial};
   }
   root.MessageFlowPanel=Object.freeze({create});
 })(globalThis);

@@ -44,6 +44,7 @@ test('labels wrap within backgrounds, move, undo, round-trip, and reset', async 
   await page.getByRole('button',{name:'Undo',exact:true}).click();
   expect((await saved(page)).messageFlows[0].labelOffset).toBeUndefined();
   await page.getByRole('button',{name:'Redo',exact:true}).click();
+  expect((await saved(page)).messageFlows[0].labelOffset).toEqual(offset);
   await page.reload();
   expect((await saved(page)).messageFlows[0].labelOffset).toEqual(offset);
   const event = page.waitForEvent('download');

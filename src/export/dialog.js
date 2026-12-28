@@ -4,7 +4,7 @@
   function create(){
     const dialog=document.createElement('dialog');dialog.id='exportDialog';dialog.className='exportDialog';dialog.setAttribute('aria-labelledby','exportTitle');
     dialog.innerHTML=`<header class="exportHead"><div><span class="exportEyebrow">SHARE YOUR FLOW</span><h2 id="exportTitle">Export media</h2></div><button type="button" id="exportClose" aria-label="Close export dialog">${root.MessageFlowIcons.svg('close')}</button></header>
-      <div class="exportBody"><section class="exportPreviewSection" aria-label="Export preview"><div class="exportPreviewStage"><canvas id="exportPreview" width="960" height="540" aria-label="Diagram export preview"></canvas><img id="exportResultImage" alt="Exported animation preview" hidden><video id="exportResultVideo" controls playsinline aria-label="Exported video preview" hidden></video></div><div class="exportPreviewControls" id="exportPreviewControls"><button type="button" id="exportPreviewPlay" aria-label="Play export preview">${root.MessageFlowIcons.svg('play')}</button><input id="exportScrub" type="range" min="0" max="1" step="0.01" value="0" aria-label="Preview time"><output id="exportTime">0:00 / 0:00</output></div><p class="exportPreviewNote" id="exportPreviewNote">A clean composition, without editor controls.</p><p class="exportSummary" id="exportSummary"></p></section>
+      <div class="exportBody"><section class="exportPreviewSection" aria-label="Export preview"><div class="exportPreviewStage"><canvas id="exportPreview" width="960" height="540" aria-label="Diagram export preview"></canvas><img id="exportResultImage" alt="Exported animation preview" hidden><video id="exportResultVideo" controls playsinline aria-label="Exported video preview" hidden></video></div><div class="exportPreviewControls" id="exportPreviewControls"><button type="button" id="exportPreviewPlay" aria-label="Play export preview">${root.MessageFlowIcons.svg('play')}</button><input id="exportScrub" type="range" min="0" max="1" step="0.001" value="0" aria-label="Preview time"><output id="exportTime">0:00 / 0:00</output></div><p class="exportPreviewNote" id="exportPreviewNote">A clean composition, without editor controls.</p><p class="exportSummary" id="exportSummary"></p></section>
       <form class="exportSettings" id="exportSettings" novalidate><fieldset class="exportFormats"><legend>Format</legend><div role="group" aria-label="Export format">${['video','gif','png','svg'].map(f=>`<button type="button" data-export-format="${f}" aria-pressed="false">${f==='video'?'Video':f.toUpperCase()}</button>`).join('')}</div></fieldset>
       <div class="exportField"><label for="exportFilename">Filename</label><input id="exportFilename" required maxlength="150" autocomplete="off">
         <span class="exportFieldError" id="exportFilenameError" hidden>Enter a filename.</span></div>
@@ -23,7 +23,7 @@
       <footer class="exportFooter"><div class="exportStatus" role="status"><span id="exportStatus">Ready to export</span><button type="button" id="exportFix" hidden></button><progress id="exportProgress" max="1" value="0" hidden></progress></div><button type="button" id="exportCancel">Close</button><button type="button" id="exportStart" class="primary">Export</button><a id="exportDownload" class="exportDownload" hidden>Download</a></footer>`;
     document.body.appendChild(dialog);
     const $=id=>dialog.querySelector('#'+id);
-    let snapshot,format='video',renderer,version=0,drawSequence=0,previewRun=0,previewAbort,job,objectUrl,lastFocus,previewFrame,previewTime=0,previewStarted=0,formats=[],checking=false;
+    let snapshot,format='video',renderer,version=0,drawSequence=0,previewAbort,job,objectUrl,lastFocus,cancelPreview,previewTime=0,formats=[],checking=false;
     const animated=()=>format==='video'||format==='gif';
     const extension=()=>format==='video'?$('exportVideoFormat').value||'mp4':format;
     const clock=value=>`${Math.floor(value/60)}:${String(Math.floor(value%60)).padStart(2,'0')}`;
@@ -79,7 +79,12 @@
       field.scrollIntoView({block:'center'});
     }
 
-    function stopPreview(){++previewRun;if(previewFrame)cancelAnimationFrame(previewFrame);previewFrame=null;$('exportPreviewPlay').setAttribute('aria-label','Play export preview');$('exportPreviewPlay').innerHTML=root.MessageFlowIcons.svg('play');}
+    function stopPreview(){
+      cancelPreview?.();
+      cancelPreview=null;
+      $('exportPreviewPlay').setAttribute('aria-label','Play export preview');
+      $('exportPreviewPlay').innerHTML=root.MessageFlowIcons.svg('play');
+    }
     function clearResult(){
       $('exportResultVideo').pause();$('exportResultVideo').removeAttribute('src');$('exportResultVideo').load();
       $('exportResultImage').removeAttribute('src');$('exportResultImage').hidden=true;$('exportResultVideo').hidden=true;
@@ -195,14 +200,15 @@
     });
     $('exportScrub').addEventListener('input',()=>{stopPreview();$('exportResultVideo').pause();$('exportResultImage').hidden=true;$('exportResultVideo').hidden=true;$('exportPreview').hidden=false;void draw(Number($('exportScrub').value));});
     $('exportPreviewPlay').addEventListener('click',()=>{
-      if(previewFrame){stopPreview();return;}
+      if(cancelPreview){stopPreview();return;}
       if(!renderer||job)return;
       $('exportResultImage').hidden=true;$('exportResultVideo').hidden=true;$('exportResultVideo').pause();$('exportPreview').hidden=false;
-      if(previewTime>=renderer.timeline.duration)previewTime=0;
-      previewStarted=performance.now()-previewTime*1000;$('exportPreviewPlay').setAttribute('aria-label','Pause export preview');$('exportPreviewPlay').innerHTML=root.MessageFlowIcons.svg('pause');
-      const run=++previewRun;
-      const tick=async now=>{const time=Math.min(renderer.timeline.duration,(now-previewStarted)/1000);await draw(time);if(run!==previewRun)return;if(time>=renderer.timeline.duration)stopPreview();else previewFrame=requestAnimationFrame(tick);};
-      previewFrame=requestAnimationFrame(tick);
+      $('exportPreviewPlay').setAttribute('aria-label','Pause export preview');
+      $('exportPreviewPlay').innerHTML=root.MessageFlowIcons.svg('pause');
+      cancelPreview=root.MessageFlowPlayback.playPreview({
+        start:previewTime*1000,duration:renderer.timeline.duration*1000,
+        draw:ms=>draw(ms/1000),done:stopPreview
+      });
     });
     return {
       isOpen:()=>dialog.open,

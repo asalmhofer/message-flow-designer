@@ -2,6 +2,7 @@
 (function(root){
   'use strict';
   const paths = {
+    storage:'M4 5.5a8 3.5 0 1 0 16 0 8 3.5 0 1 0-16 0M4 5.5v13c0 1.9 3.6 3.5 8 3.5s8-1.6 8-3.5v-13M4 12c0 1.9 3.6 3.5 8 3.5s8-1.6 8-3.5',
     compact:'M4 5h1m4 0h11M4 12h1m4 0h11M4 19h1m4 0h11',
     detailed:'M4 3h16v7H4zM4 14h16v7H4z',
     lineColour:'M3 18 18 3m-6 0h6v6M4 13v5h5',

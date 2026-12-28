@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node scripts/serve.js",
+    "benchmark": "node scripts/benchmark.js",
     "test": "node --test tests/**/*.test.js",
     "lint": "eslint src tests scripts playwright.config.js",
     "format": "prettier --write .",

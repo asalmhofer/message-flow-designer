@@ -4,6 +4,9 @@
   function create(button){
     const mod=/Mac|iPhone|iPad/.test(navigator.platform)?'Cmd':'Ctrl';
     document.getElementById('duplicateKey').textContent=mod+'+D';
+    for(const [id,key] of [['cutBtn','X'],['copyBtn','C'],['pasteBtn','V']]){
+      document.querySelector('#'+id+' kbd').textContent=mod+'+'+key;
+    }
     const arrows='← ↑ ↓ →';
     const groups=[
       ['Selection',[
@@ -16,7 +19,8 @@
         ['Bypass snapping while moving or resizing','Alt+Drag','option smart guides grid']
       ]],
       ['Editing',[
-        ['Undo',mod+'+Z'],['Redo',mod+'+Shift+Z'],
+        ['Undo',mod+'+Z'],['Redo',mod==='Cmd'?'Cmd+Shift+Z':'Ctrl+Y'],
+        ...(mod==='Ctrl'?[['Redo (alternate)','Ctrl+Shift+Z']]:[]),
         ['Copy formatting',mod+'+Shift+C','appearance format painter'],
         ['Paste formatting',mod+'+Shift+V','appearance format painter'],
         ['Stop the format painter','Esc','escape brush'],

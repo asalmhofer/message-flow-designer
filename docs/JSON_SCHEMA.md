@@ -6,7 +6,9 @@ The current page imports and exports **version 1**, with `components`, `messageF
 
 `src/storage/diagramDocument.js` validates a complete candidate before it replaces the active diagram. It checks duplicate ids and order numbers, endpoint references, shapes, dimensions, routing, timing, and relevant settings. Omitted legacy dimensions receive defaults. Selection and presentation are reset on import. Invalid files leave the current document intact.
 
-The primary browser key remains `event-flow-designer-state-v1`. `.backup` stores the previous valid save, and `.recovery` preserves a damaged original when the user resumes autosave. These copies consume browser storage; JSON export remains the portable backup mechanism.
+The browser database `message-flow-designer` uses IndexedDB version 1. Its `documents` store holds `current`, `backup` and, when needed, `recovery`. Each record has a revision, a JSON string without processing image payloads, and an ordered `refs` array with one image ID or null per flow. The `images` store maps IDs to original data URLs. Opening a diagram or downloading a previous save restores the complete v1 data. Internal image IDs never enter the exported file.
+
+The legacy and fallback browser key is `event-flow-designer-state-v1`. The suffixes `.backup` and `.recovery` identify the previous valid save and damaged original. A small `.revision` marker signals changes to other tabs. Autosave migration checks the new records and images before removing matching legacy entries. Damaged data stays available as a recovery download.
 
 Message flows may include `labelOffset: { "x": 40, "y": -24 }`. The finite coordinates are offsets in diagram units from the connector's default label anchor, not absolute canvas coordinates. Missing or null offsets use automatic placement; automatic collision adjustments are calculated when rendering and are not saved. Manual offsets survive direct v1 import/export and undo/redo. The optional boolean `settings.focusSelectedFlow` controls the editor's focus view. Presentation preview position and playback timers are session state; autosave retains the editing viewport during presentation.
 

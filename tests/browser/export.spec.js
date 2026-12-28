@@ -95,7 +95,19 @@ for(const format of ['mp4','webm'])test(`${format.toUpperCase()} downloads play 
       const result={duration:video.duration,width:video.videoWidth,height:video.videoHeight,hashes:[]};
       const canvas=document.createElement('canvas');canvas.width=video.videoWidth;canvas.height=video.videoHeight;const ctx=canvas.getContext('2d');
       for(const time of [.05,.3,.7]){
-        await new Promise(resolve=>{video.onseeked=resolve;video.currentTime=time;});ctx.drawImage(video,0,0);
+        // A seek can finish before the new video frame reaches the compositor.
+        // Sample the requested 30 FPS frame, including a possible boundary tie.
+        await Promise.all([
+          new Promise(resolve=>{
+            const presented=(_now,frame)=>{
+              if(Math.abs(frame.mediaTime-time)<=1/30+.001)resolve();
+              else video.requestVideoFrameCallback(presented);
+            };
+            video.requestVideoFrameCallback(presented);
+          }),
+          new Promise(resolve=>{video.onseeked=resolve;video.currentTime=time;})
+        ]);
+        ctx.drawImage(video,0,0);
         const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;let hash=0;for(let j=0;j<pixels.length;j+=17)hash=(Math.imul(hash,31)+pixels[j])|0;result.hashes.push(hash);
       }
       return result;

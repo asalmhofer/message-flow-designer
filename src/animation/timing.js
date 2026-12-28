@@ -1,5 +1,6 @@
-import { MOVE_DURATIONS } from '../config/constants.js';
-export function durationForSpeed(speed){ return MOVE_DURATIONS[speed] || MOVE_DURATIONS.normal; }
+// ES module compatibility for callers using named speeds.
+import './motion.js';
+export const durationForSpeed=globalThis.MessageFlowMotion.durationForAnimationSpeed;
 export function nextPhase(phase){
   if(phase === 'transfer') return 'arrived';
   if(phase === 'arrived') return 'processing';

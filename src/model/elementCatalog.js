@@ -44,8 +44,8 @@
     return {x:owner.x + (a.side === 'right' ? owner.width : a.side === 'left' ? 0 : owner.width*a.ratio),
       y:owner.y + (a.side === 'bottom' ? owner.height : a.side === 'top' ? 0 : owner.height*a.ratio)};
   }
-  function sync(components){
-    const byId = new Map(components.map(c => [c.id,c])), done = new Set();
+  function sync(components,byId=new Map(components.map(c => [c.id,c]))){
+    const done = new Set();
     function visit(c){
       if(done.has(c.id)) return;
       done.add(c.id);

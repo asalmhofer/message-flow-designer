@@ -1,5 +1,13 @@
 .toolbar .menuPanel kbd{margin-left:auto;padding-left:12px;color:#586b83;font:500 11px "Segoe UI",sans-serif}
-@media(max-width:610px){#editMenu .menuPanel{left:auto;right:0}}
+#editMenu .menuPanel{width:min(316px,calc(100vw - 24px));max-width:none;grid-template-columns:minmax(0,1fr)}
+#editMenu .historyAction{gap:8px;line-height:1.35}
+#editMenu .historyLabel{white-space:normal;text-align:left;overflow-wrap:anywhere}
+#editMenu .historyAction [data-icon]{display:flex;color:#526784}
+#editMenu .historyAction .uiIcon{width:15px;height:15px}
+#editMenu .menuPanel kbd{padding-left:6px;flex-shrink:0}
+@media(max-width:820px){#editMenu .menuPanel{left:auto;right:0}}
+@media(max-width:385px){#editMenu .menuPanel{position:fixed;top:56px;left:12px;right:auto}}
+@media(max-height:440px){#editMenu .menuPanel{max-height:calc(100dvh - 68px);overflow:auto}}
 .shortcutsDialog{width:min(540px,calc(100vw - 28px));height:min(640px,calc(100dvh - 40px));max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--workspace-border);border-radius:16px;background:#fff;color:var(--text);box-shadow:0 24px 90px #14203944;overflow:hidden}
 .shortcutsDialog[open]{display:flex;flex-direction:column}
 .shortcutsDialog::backdrop{background:#14203966;backdrop-filter:blur(2px)}

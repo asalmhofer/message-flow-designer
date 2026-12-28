@@ -9,12 +9,21 @@
     return {d,baseLength:length,at:t=>path.getPointAtLength(length*t)};
   }
 
+  // Cached connection geometry is replaced on a path change. Reuse its
+  // measurement for timing, zoom changes and repeat playback.
+  const measured=new WeakMap();
+  function original(geometry){
+    if(!measured.has(geometry))measured.set(geometry,measure(geometry.d));
+    return measured.get(geometry);
+  }
+
   // Match by actual ports in either direction. A reply can share the same line.
-  function routes(flows,unit){
+  function routes(flows,unit,geometryOf=flow=>flow){
     const bundles=new Map(),paths=new Map();
     for(const flow of flows){
-      const {id,d,sourcePoint:a,targetPoint:b}=flow;
-      const path=measure(d);
+      const {id}=flow,geometry=geometryOf(flow);
+      const {sourcePoint:a,targetPoint:b}=geometry;
+      const path={...original(geometry)};
       paths.set(id,path);
       if(flows.length===1) continue;
       const key=[a.x+','+a.y,b.x+','+b.y].sort().join('/');
@@ -93,5 +102,5 @@
     }
     return result;
   }
-  root.MessageFlowTransferLayout=Object.freeze({routes,labels});
+  root.MessageFlowTransferLayout=Object.freeze({routes,labels,original});
 })(globalThis);

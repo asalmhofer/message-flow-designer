@@ -239,6 +239,7 @@ test('keyboard group moves cross a neighbouring group in one action and survive 
   await grip.press('Alt+ArrowUp');
   expect(await order(page)).toEqual(original);
   await grip.press('Alt+ArrowUp');
+  expect(await order(page)).toEqual(['m1','m2','m0','m3','m4','m5']);
   await page.reload();
   await expect(list(page).first()).toHaveAttribute('data-flow-id','m1');
   await expect(group(page).locator('.groupRange')).toHaveText('1–2');

@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="src/styles/index.css" />
 </head>
 <body>
-<div class="app" id="app">
+<div class="app" id="app" inert aria-busy="true">
   <div class="toolbar" role="toolbar" aria-label="Event Flow Designer toolbar">
     <div class="brand" title="Event Flow Designer" aria-label="Event Flow Designer">
       <span data-icon="workflow"></span>
@@ -15,7 +15,7 @@
 
     <div class="documentIdentity">
       <input id="diagramName" type="text" aria-label="Diagram name" title="Rename diagram" value="Untitled diagram" spellcheck="false">
-      <span id="saveStatus" role="status">Autosave ready</span>
+      <span id="saveStatus" role="status">Opening diagram…</span>
     </div>
     <details class="menuGroup fileOnly" id="fileMenu">
       <summary aria-label="File menu">File <span data-icon="down"></span></summary>
@@ -23,6 +23,7 @@
         <button id="importBtn" type="button">Import JSON</button>
         <button id="exportBtn" type="button">Export JSON</button>
         <button id="exportVisualBtn" type="button">Export media…</button>
+        <button id="storageBtn" type="button" aria-haspopup="dialog">Storage…</button>
         <div class="menuDivider"></div>
         <button id="sampleBtn" type="button">Load example flow</button>
         <a href="mailto:messageflowdesigner@gmail.com?subject=Message%20Flow%20Designer%20Feedback">Send feedback</a>
@@ -36,8 +37,12 @@
     <details class="menuGroup editOnly" id="editMenu">
       <summary aria-label="Edit menu">Edit <span data-icon="down"></span></summary>
       <div class="menuPanel">
-        <button id="copyBtn" type="button">Copy</button>
-        <button id="pasteBtn" type="button">Paste</button>
+        <button id="undoMenuBtn" type="button" class="historyAction" disabled><span data-icon="undo"></span><span class="historyLabel">Undo</span><kbd aria-hidden="true"></kbd></button>
+        <button id="redoMenuBtn" type="button" class="historyAction" disabled><span data-icon="redo"></span><span class="historyLabel">Redo</span><kbd aria-hidden="true"></kbd></button>
+        <div class="menuDivider"></div>
+        <button id="cutBtn" type="button">Cut<kbd aria-hidden="true"></kbd></button>
+        <button id="copyBtn" type="button">Copy<kbd aria-hidden="true"></kbd></button>
+        <button id="pasteBtn" type="button">Paste<kbd aria-hidden="true"></kbd></button>
         <button id="duplicateBtn" type="button" aria-keyshortcuts="Control+D Meta+D">Duplicate<kbd aria-hidden="true" id="duplicateKey">Ctrl+D</kbd></button>
         <button id="deleteBtn" type="button" class="danger">Delete</button>
         <div class="menuDivider"></div>
@@ -100,12 +105,14 @@
             <circle cx="1" cy="1" r=".9" fill="#cbd5e1"/>
           </pattern>
         </defs>
-        <rect id="gridRect" x="-5000" y="-5000" width="10000" height="10000" fill="url(#gridPattern)"></rect>
+        <rect id="gridRect" x="-10000" y="-10000" width="20000" height="20000" fill="url(#gridPattern)"></rect>
         <g id="viewport">
           <g id="connectionsLayer"></g>
           <g id="annotationsLayer"></g>
           <g id="componentsLayer"></g>
           <g id="labelsLayer"></g>
+          <g id="playbackLayer"></g>
+          <g id="selectionLayer"></g>
           <g id="overlayLayer"></g>
         </g>
       </svg>
@@ -262,6 +269,15 @@
 <script src="src/canvas/connectionPlacement.js"></script>
 <script src="src/ui/connectedElements.js"></script>
 <script src="src/storage/diagramDocument.js"></script>
+<script src="src/storage/images.js"></script>
+<script src="src/storage/database.js"></script>
+<script src="src/storage/repository.js"></script>
+<script src="src/storage/autosave.js"></script>
+<script src="src/state/diagramHistory.js"></script>
+<script src="src/canvas/connections.js"></script>
+<script src="src/ui/historyControls.js"></script>
+<script src="src/ui/storageDialog.js"></script>
+<script src="src/ui/propertyEdits.js"></script>
 <script src="src/canvas/imageExport.js"></script>
 <script src="src/canvas/labelLayout.js"></script>
 <script src="src/ui/icons.js"></script>
@@ -272,12 +288,18 @@
 <script src="src/ui/flowReorder.js"></script>
 <script src="src/flow/panelSteps.js"></script>
 <script src="src/ui/flowPanel.js"></script>
+<script src="src/ui/playbackProgress.js"></script>
 <script src="src/animation/motion.js"></script>
+<script src="src/animation/timeline.js"></script>
+<script src="src/animation/playback.js"></script>
 <script src="src/animation/transferLayout.js"></script>
 <script src="src/export/timeline.js"></script>
 <script src="src/export/renderer.js"></script>
 <script src="src/export/encoders.js"></script>
 <script src="src/export/dialog.js"></script>
+<script src="src/runtime/calculations.js"></script>
+<script src="src/canvas/renderer.js"></script>
+<script src="src/canvas/playbackRenderer.js"></script>
 <script src="src/runtime/app.js"></script>
 </body>
 </html>

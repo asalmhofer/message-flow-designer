@@ -88,26 +88,26 @@
     }).join('');}
     function feedback(frame){
       const active=frame.flows;let result='';
+      const {travel,tail,pulse,processing}=root.MessageFlowTimeline.visuals(frame,options.reducedMotion);
       const seen=new Set(),tokens=[];
       for(const f of active){
         const path=measures.get(f.id);
         const source=lookup.get(f.sourceComponentId),target=lookup.get(f.targetComponentId);
         const traveling=frame.phase==='transfer',arrived=frame.phase==='arrived';
-        const progress=root.MessageFlowMotion.travelProgress(frame.progress);
         if(frame.phase!=='completed')result+=`<path class="exportActivePath" d="${esc(path.d)}" fill="none" stroke="#d98b16" stroke-width="1.8" opacity="${traveling?.3:.8}" marker-end="url(#export-active)"/>`;
-        if(traveling && !options.reducedMotion){const tail=Math.min(.22,progress);result+=`<path class="exportTrace" d="${esc(path.d)}" pathLength="1" fill="none" stroke="#c78113" stroke-width="3" stroke-linecap="round" stroke-dasharray="${tail} ${1-tail}" stroke-dashoffset="${-(progress-tail)}"/>`;}
+        if(traveling && !options.reducedMotion)result+=`<path class="exportTrace" d="${esc(path.d)}" pathLength="1" fill="none" stroke="#c78113" stroke-width="3" stroke-linecap="round" stroke-dasharray="${tail} ${1-tail}" stroke-dashoffset="${-(travel-tail)}"/>`;
         if(traveling||arrived){
-          const point=path.at(arrived?1:options.reducedMotion?0:progress);
+          const point=path.at(travel);
           tokens.push({id:f.id,point,rank:path.rank,radius:7*unit,flow:f});
         }
 
-        if(!options.reducedMotion && ((traveling&&frame.progress<.16)||arrived)){
-          const c=arrived?target:source,t=arrived?frame.progress*.65/.43:frame.progress/.16;
-          if(t<1 && !seen.has(c.id)){const p=arrived?3+t*9:4;result+=rect(c.x-p,c.y-p,c.width+2*p,c.height+2*p,'none',`class="exportPulse" rx="7" stroke="#d98b16" stroke-width="1.5" opacity="${(1-t)*.75}"`);seen.add(c.id);}
+        if(pulse<1){
+          const c=arrived?target:source;
+          if(!seen.has(c.id)){const p=arrived?3+pulse*9:4;result+=rect(c.x-p,c.y-p,c.width+2*p,c.height+2*p,'none',`class="exportPulse" rx="7" stroke="#d98b16" stroke-width="1.5" opacity="${(1-pulse)*.75}"`);seen.add(c.id);}
         }
         if(frame.phase==='processing' && !seen.has(target.id)){
           const w=Math.max(4,Math.min(48,target.width-12)),x=target.x+(target.width-w)/2,y=target.y+target.height+5;
-          result+=rect(x,y,w,3,'#f2e5cb')+rect(x,y,w*(options.reducedMotion?.5:Math.max(.06,frame.progress)),3,'#c98718');seen.add(target.id);
+          result+=rect(x,y,w,3,'#f2e5cb')+rect(x,y,w*processing,3,'#c98718');seen.add(target.id);
         }
       }
       for(const {point} of tokens){
@@ -172,7 +172,8 @@
       }
       if(animated){
         const n=Math.max(1,timeline.entries.length),gap=Math.min(6,320/n),w=Math.min(90,(1216-gap*(n-1))/n);
-        markup+=timeline.entries.map((entry,i)=>rect(32+i*(w+gap),691,w,3,entry.end<=frame.start+frame.progress*frame.duration?'#a4b39f':entry.index===frame.index?'#d98b16':'#dce3ec','rx="1.5"')).join('');
+        const completed=new Set(frame.completed);
+        markup+=timeline.entries.map((entry,i)=>rect(32+i*(w+gap),691,w,3,completed.has(entry.flows[0].id)?'#a4b39f':entry.index===frame.index?'#d98b16':'#dce3ec','rx="1.5"')).join('');
       }
       return markup;
     }

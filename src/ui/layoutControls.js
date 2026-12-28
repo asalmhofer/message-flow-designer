@@ -49,5 +49,9 @@
     };
     return `<section class="layoutControls" aria-label="Selection layout">${section?groups[section]:Object.values(groups).join('')}</section>`;
   }
-  root.MessageFlowLayoutControls=Object.freeze({html,dimensions});
+  function description(action){
+    const label=[...align,...distribution,...match].find(([id])=>id===action)?.[3];
+    return label?.toLowerCase() || 'arrange components';
+  }
+  root.MessageFlowLayoutControls=Object.freeze({html,dimensions,description});
 })(globalThis);

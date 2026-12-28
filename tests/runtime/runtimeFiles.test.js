@@ -26,7 +26,7 @@ test('runtime contains improved interaction affordances', () => {
   assert.match(runtime, /onFlowDragEnd/);
   assert.match(runtime, /Collapse flow panel/);
   assert.match(runtime, /step-order-up/);
-  assert.match(runtime, /durationForAnimationSpeed/);
+  assert.match(runtime, /MessageFlowPlayback\.create/);
 });
 
 test('runtime exposes compact animation controls and speed range UI', () => {
@@ -39,10 +39,11 @@ test('runtime exposes compact animation controls and speed range UI', () => {
 
 test('runtime defines speed slider helpers required by render and animation', () => {
   const runtime = readFileSync(runtimePath, 'utf8');
-  assert.match(runtime, /function normalizeAnimationSpeed\(/);
+  assert.match(runtime, /motion\.normalizeSpeed/);
   assert.match(runtime, /function speedToRangeValue\(/);
   assert.match(runtime, /function speedDisplayLabel\(/);
-  assert.match(runtime, /function durationForAnimationSpeed\(/);
+  assert.match(indexHtml, /src\/animation\/timeline\.js/);
+  assert.match(indexHtml, /src\/animation\/playback\.js/);
 });
 
 

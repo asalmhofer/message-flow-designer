@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../../src/animation/motion.js';
+import '../../src/animation/timeline.js';
 import '../../src/export/timeline.js';
 const {build,at,frames,groups}=globalThis.MessageFlowExportTimeline;
 const flows=[{id:'a',length:220},{id:'b',length:260,timing:'withPrevious'},{id:'c',length:300}];

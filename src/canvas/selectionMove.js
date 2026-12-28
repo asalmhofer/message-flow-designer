@@ -51,5 +51,45 @@
     const changed=()=>originals.some(({c,x,y,attachment})=>c.x!==x||c.y!==y||c.attachment?.side!==attachment?.side);
     return {move,cancel,changed};
   }
-  root.MessageFlowSelectionMove=Object.freeze({begin});
+  // A held arrow (including overlapping directions and Shift changes) owns
+  // one gesture until the last release, cancellation or another command.
+  const directions=new Map([
+    ['ArrowLeft',[-1,0]],['ArrowRight',[1,0]],['ArrowUp',[0,-1]],['ArrowDown',[0,1]]
+  ]);
+  function keyboard(){
+    let active=null;
+    function press(event,start){
+      if(!active){
+        if(event.repeat)return;
+        active={gesture:start(),keys:new Set(),dx:0,dy:0};
+      }
+      const [x,y]=directions.get(event.key);
+      const {amount}=active.gesture;
+      const step=amount(event.shiftKey);
+      active.keys.add(event.key);
+      active.dx+=x*step;
+      active.dy+=y*step;
+      active.gesture.preview(active.dx,active.dy);
+    }
+    function finish(cancel=false){
+      if(!active)return;
+      const {gesture}=active;
+      active=null;
+      if(cancel)gesture.cancel();
+      else gesture.commit();
+    }
+    function release(key){
+      if(active?.keys.delete(key) && !active.keys.size)finish();
+    }
+    function beforeCommand(event){
+      if(!active || event.key==='Shift' || directions.has(event.key))return;
+      if(event.key==='Escape'){
+        event.preventDefault();
+        event.stopPropagation();
+        finish(true);
+      }else finish();
+    }
+    return {press,release,finish,beforeCommand,isArrow:key=>directions.has(key)};
+  }
+  root.MessageFlowSelectionMove=Object.freeze({begin,keyboard});
 })(globalThis);

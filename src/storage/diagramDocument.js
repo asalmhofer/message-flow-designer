@@ -3,7 +3,6 @@
   'use strict';
   const shapes = Object.freeze(['package','text','roundedRectangle','rectangle','ellipse','diamond','hexagon','triangle','pentagon','trapezoid','parallelogram','cylinder','queue','document','note','cloud','actor','umlComponent','umlPort','providedInterface','requiredInterface','umlNode','umlArtifact','umlComment']);
   const routes = ['straight', 'arc', 'angular'];
-  const copy = value => JSON.parse(JSON.stringify(value));
   const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
   function requireObject(value, label){
@@ -53,11 +52,17 @@
   }
 
   function normalizeDiagram(input){
+    return normalize(structuredClone(input));
+  }
+
+  // The write path reads nested values and serializes the result immediately.
+  // It can safely share unchanged fields with the committed diagram.
+  function normalize(input){
     requireObject(input, 'Diagram');
     if(input.schemaVersion !== undefined && input.schemaVersion !== 1) throw new Error(`Unsupported diagram schema version: ${input.schemaVersion}`);
     if(!Array.isArray(input.components)) throw new Error('Missing components array.');
     if(!Array.isArray(input.messageFlows)) throw new Error('Missing messageFlows array.');
-    const data = copy(input);
+    const data = {...input};
     const ids = new Set();
     data.components = data.components.map((c, index) => {
       requireObject(c, `Component ${index + 1}`);
@@ -179,7 +184,7 @@
     function write(document, resume){
       if(checkForConflict()) throw new Error('Another tab changed the saved diagram.');
       if(recovery !== null && !resume) throw new Error('Autosave paused: download recovery data or resume autosave.');
-      const raw = JSON.stringify(normalizeDiagram(document));
+      const raw = JSON.stringify(normalize(document));
       if(raw === previous && recovery === null) return;
       const storage = getStorage();
       if(recovery !== null) storage.setItem(`${key}.recovery`, recovery);
@@ -193,5 +198,5 @@
       save:document => write(document,false), resume:document => write(document,true)
     };
   }
-  root.MessageFlowDocuments = Object.freeze({ shapes, normalizeDiagram, orderedSteps, numberSteps, createAutosaveRepository });
+  root.MessageFlowDocuments = Object.freeze({ shapes, normalizeDiagram, forStorage:normalize, orderedSteps, numberSteps, createAutosaveRepository });
 })(globalThis);
