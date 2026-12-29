@@ -2,7 +2,7 @@
    the autosave input. Keep live, mutable editor objects out of the journal. */
 (function(root){
   'use strict';
-  const lists=['components','messageFlows'];
+  const lists=['components','messageFlows','scenarios'];
   const documentSettings=['diagramFileName','diagramTheme','diagramPalette'];
   const object=value=>value!==null && typeof value==='object';
 
@@ -43,7 +43,7 @@
   }
 
   const byId=items=>new Map(items.map(item=>[item.id,item]));
-  function diffList(before,after){
+  function diffList(before,after,scenarioList=false){
     const reordered=before.length!==after.length || before.some((item,i)=>item.id!==after[i].id);
     const previous=reordered?byId(before):null;
     const changes=[];
@@ -53,6 +53,13 @@
       if(!old)changes.push({id:item.id,after:copy(item,true)});
       else{
         const patch=fields(old,item);
+        // A timing edit is undoable. Later changes to speed and presentation
+        // preferences must survive undoing just the timing defaults.
+        if(scenarioList && patch?.before.playback && patch.after.playback){
+          patch.playback=fields(old.playback,item.playback);
+          delete patch.before.playback;
+          delete patch.after.playback;
+        }
         if(patch)changes.push({id:item.id,...patch});
       }
     });
@@ -65,8 +72,11 @@
   function applyList(items,patch,side){
     const records=byId(items);
     for(const row of patch.changes){
-      if(row.before && row.after)records.set(row.id,change(records.get(row.id),row,side));
-      else if(row[side])records.set(row.id,row[side]);
+      if(row.before && row.after){
+        const record=records.get(row.id);
+        const base=row.playback ? {...record,playback:change(record.playback,row.playback,side)} : record;
+        records.set(row.id,change(base,row,side));
+      }else if(row[side])records.set(row.id,row[side]);
       else records.delete(row.id);
     }
     const result=patch.order?patch.order[side].map(id=>records.get(id)):Array.from(records.values());
@@ -80,16 +90,21 @@
     const settings=fields(before.settings,after.settings,documentSettings);
     const components=diffList(before.components,after.components);
     const messageFlows=diffList(before.messageFlows,after.messageFlows);
-    return components || messageFlows || settings ? {components,messageFlows,settings} : null;
+    const scenarios=before.scenarios && diffList(before.scenarios,after.scenarios,true);
+    if(!components && !messageFlows && !settings && !scenarios)return null;
+    const patch={components,messageFlows,settings,scenarios};
+    if(before.scenarios)patch.active={before:before.activeScenarioId,after:after.activeScenarioId};
+    return patch;
   }
 
-  function snapshotView({components,messageFlows,settings}){
-    return {schemaVersion:1,components,messageFlows,settings};
+  function snapshotView({components,messageFlows,settings,scenarios,activeScenarioId}){
+    return {schemaVersion:1,components,messageFlows,settings,...(scenarios?{scenarios,activeScenarioId}:{})};
   }
 
   function apply(current,patch,side){
     if(patch.snapshot)return patch.snapshot[side];
     const next={...current};
+    if(patch.active)next.activeScenarioId=patch.active[side];
     for(const list of lists)if(patch[list])next[list]=applyList(current[list],patch[list],side);
     if(patch.settings)next.settings=change(current.settings,patch.settings,side);
     return Object.freeze(next);
@@ -108,11 +123,17 @@
     const entries=[];
     let current=snapshot(initial),cursor=0,total=0;
 
-    function preferences(settings){
+    function preferences(settings,activeScenarioId=current.activeScenarioId,playback){
       // These follow the view across ordinary edits. Import and replacement
       // snapshots restore the complete document, including its own preferences.
-      if(equal(current.settings,settings))return false;
-      current=Object.freeze({...current,settings:copy(settings,true)});
+      const active=playback && current.scenarios?.find(s=>s.id===activeScenarioId);
+      const changed=active && !equal(active.playback,playback);
+      if(!changed && equal(current.settings,settings) && current.activeScenarioId===activeScenarioId)return false;
+      const next={...current,settings:copy(settings,true)};
+      if(current.scenarios)next.activeScenarioId=activeScenarioId;
+      if(changed)next.scenarios=Object.freeze(current.scenarios.map(s=>s===active?
+        Object.freeze({...s,playback:copy(playback,true)}):s));
+      current=Object.freeze(next);
       return true;
     }
 
@@ -144,7 +165,9 @@
       for(const patch of undo?entry.steps.slice().reverse():entry.steps)current=apply(current,patch,side);
       cursor+=undo?-1:1;
       const result={settings:copy(current.settings)};
+      if(current.scenarios)result.activeScenarioId=current.activeScenarioId;
       for(const list of lists){
+        if(!current[list])continue;
         if(old[list]===current[list] && live)result[list]=live[list];
         else{
           const previous=byId(old[list]);

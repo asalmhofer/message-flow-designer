@@ -4,16 +4,22 @@
   'use strict';
   const {groups,timing}=root.MessageFlowMotion;
   const engine=root.MessageFlowTimeline;
-  const seconds=item=>({...item,start:item.start/1000,end:item.end/1000,duration:item.duration/1000});
-  function build(flows,{hold=timing.exportHold/1000,...options}={}){
-    const timeline=engine.build(groups(flows),{...options,hold:Math.round(hold*1000)});
-    const entries=timeline.entries.map(({index,flows,start,end})=>({index,flows,start:start/1000,end:end/1000}));
-    return {timeline,entries,phases:timeline.phases.map(seconds),
-      duration:timeline.duration/1000,first:timeline.first,last:timeline.last};
+  function seconds(item,scale){
+    return {...item,start:item.start/scale,end:item.end/scale,duration:item.duration/scale};
   }
-  function at({timeline},time){
-    const frame=engine.at(timeline,Math.round(time*1e6)/1000);
-    return frame.phase==='ready'?frame:seconds(frame);
+  function build(flows,{hold=timing.exportHold/1000,checkpointHold=2,playbackRate=1,...options}={}){
+    // Diagram milliseconds per output second. Export-only holds are chosen
+    // in output seconds, so they remain exact at every playback rate.
+    const scale=1000*playbackRate;
+    const timeline=engine.build(groups(flows),{...options,hold:Math.round(hold*scale),
+      checkpointHold:Math.round(checkpointHold*scale)});
+    const entries=timeline.entries.map(({index,flows,start,end})=>({index,flows,start:start/scale,end:end/scale}));
+    return {timeline,scale,entries,phases:timeline.phases.map(item=>seconds(item,scale)),
+      duration:timeline.duration/scale,first:timeline.first,last:timeline.last};
+  }
+  function at({timeline,scale},time){
+    const frame=engine.at(timeline,Math.round(time*scale*1000)/1000);
+    return frame.phase==='ready'?frame:seconds(frame,scale);
   }
 
   function frames(duration,fps){

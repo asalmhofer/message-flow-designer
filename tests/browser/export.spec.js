@@ -53,6 +53,15 @@ test('one dialog adapts to all four formats, ranges keep groups together, and ed
   expect(await saved(page)).toBe(before);await expect(page.locator('.componentGroup.selected')).toHaveAttribute('data-id',selection);
 });
 
+test('the preview clock and summary round a fractional output second consistently',async({page})=>{
+  await seed(page);
+  await shortExport(page,'GIF');
+  await page.selectOption('#exportSpeed','2');
+  await expect(page.locator('#exportScrub')).toHaveAttribute('max','1.65');
+  await expect(page.locator('#exportTime')).toHaveText('0:00.0 / 0:01.7');
+  await expect(page.locator('#exportSummary')).toContainText('1.7 seconds');
+});
+
 test('animated export message label size updates the preview and hides when token names are disabled',async({page})=>{
   await seed(page);await shortExport(page,'Video');
   const preview=page.locator('#exportPreview');
@@ -77,7 +86,7 @@ test('GIF downloads decode into distinct timed frames, loop, and preserve the di
     decoder.close();return result;
   },[...bytes]);
   expect(decoded.count).toBeGreaterThan(5);expect(decoded.loop).toBe(true);expect(decoded.width).toBe(640);expect(decoded.height).toBe(360);
-  expect(decoded.duration/1e6).toBeCloseTo(2.2,1);expect(new Set(decoded.hashes).size).toBeGreaterThan(3);
+  expect(decoded.duration/1e6).toBeCloseTo(2.3,1);expect(new Set(decoded.hashes).size).toBeGreaterThan(3);
   await page.getByRole('button',{name:'Close export dialog',exact:true}).click();expect(await saved(page)).toBe(before);
 });
 
@@ -113,7 +122,7 @@ for(const format of ['mp4','webm'])test(`${format.toUpperCase()} downloads play 
       return result;
     }finally{video.remove();URL.revokeObjectURL(url);}
   },{data:[...bytes],format});
-  expect(decoded.width).toBe(640);expect(decoded.height).toBe(360);expect(decoded.duration).toBeCloseTo(2.2,1);expect(new Set(decoded.hashes).size).toBe(3);
+  expect(decoded.width).toBe(640);expect(decoded.height).toBe(360);expect(decoded.duration).toBeCloseTo(2.3,1);expect(new Set(decoded.hashes).size).toBe(3);
 });
 
 for(const format of ['GIF','Video'])test(`cancelling ${format} work releases the job, prevents downloads, and allows another export`,async({page})=>{
@@ -166,13 +175,28 @@ for(const width of [1280,980,600])test(`export dialog fits at ${width}px with it
   await page.screenshot({path:info.outputPath('dialog.png')});
 });
 
-test('presentation opens the shared dialog with presentation framing and restores keyboard focus',async({page})=>{
-  await seed(page);await page.locator('#presentationBtn').click();
-  await page.locator('#playbackOptions > summary').click();await page.locator('#exportPresentationBtn').click();
-  await expect(dialog(page)).toBeVisible();await expect(page.locator('#exportComposition')).toHaveValue('presentation');
+test('Display only changes presentation settings and File exports them after exiting',async({page})=>{
+  await seed(page);
+  await page.click('#presentationBtn');
+  await page.click('#displayOptions > summary');
+  const panel=page.locator('#displayPanel');
+  await expect(panel).toBeVisible();
+  await expect(panel.locator('button, a, .menuDivider')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:/Export media/})).toHaveCount(0);
+  await panel.locator('#showTokenMessageInPresentation').uncheck();
+  await panel.locator('#showProcessingActionInPresentation').check();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#displayOptions > summary')).toBeFocused();
+  await page.click('#presentationBtn');
+  await openExport(page,'GIF');
+  await expect(page.locator('#exportComposition')).toHaveValue('diagram');
+  await page.selectOption('#exportComposition','presentation');
+  await expect(page.locator('#exportTokenNames')).not.toBeChecked();
+  await expect(page.locator('#exportProcessing')).toBeChecked();
   await expect(page.locator('#exportStatus')).toHaveText('Ready to export');
-  await page.keyboard.press('Escape');await expect(dialog(page)).not.toBeVisible();
-  await expect(page.locator('#playbackOptions > summary')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).not.toBeVisible();
+  await expect(page.locator('#fileMenu > summary')).toBeFocused();
 });
 
 for(const format of ['PNG','SVG'])test(`${format} starts one download automatically and Download again reuses the completed file`,async({page},info)=>{

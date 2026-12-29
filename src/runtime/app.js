@@ -25,7 +25,14 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
   let nameMessageFlowId = null;
   let appearance = null;
   const panelSteps=globalThis.MessageFlowPanelSteps;
-  let flowPanel=null,flowReorder=null;
+  const scenarios=globalThis.MessageFlowScenarios;
+  const motion=globalThis.MessageFlowMotion;
+  const focusModel=globalThis.MessageFlowPresentationFocus;
+  let focusControls,followCamera=null,buildFollowCamera=null,overview=null;
+  const stepTiming=globalThis.MessageFlowStepTiming;
+  const estimateTiming=stepTiming.createEstimator(connectionPath);
+  const normalizeAnimationSpeed=motion.normalizeSpeed;
+  let flowPanel=null,flowReorder=null,scenarioControls=null;
   let exportDialog = null;
   let shortcuts = null;
   const {PORT_SIDES,makePortId,portDefsForComponent,genericPortDefs,portDefById,portLabel,
@@ -80,9 +87,9 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     zoomDisplay: $('zoomDisplay'),
     importInput: $('importInput'),
     connectionStyleSelect: $('connectionStyleSelect'),
-    modeSelect: $('modeSelect'),
+    playbackMode: $('playbackMode'),
+    loopAnimation: $('loopAnimation'),
     speedSelect: $('speedSelect'),
-    speedDisplay: $('speedDisplay'),
     gridBtn: $('gridBtn'),
     snapBtn: $('snapBtn'),
     smartGuidesBtn: $('smartGuidesBtn'),
@@ -119,7 +126,6 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
   let connectPreviewPoint = null;
   let toastTimer = null;
   let pathCache = null;
-  const motion = globalThis.MessageFlowMotion;
   const transferLayout = globalThis.MessageFlowTransferLayout;
   const calculations = globalThis.MessageFlowCalculations.create({
     groupFlows:motion.groups, buildPath:buildConnectionPath, measureLabel,
@@ -136,6 +142,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let inlineEditor = null;
   let flowEditorOriginalAll = null;
+  let timingPreview=null;
   let insertionDraft = null;
   let orderLocked = false;
   let currentFileName = state.settings.diagramFileName || '';
@@ -144,8 +151,10 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     groups:()=>execution().raw,
     lengthOf:flow=>transferLayout.original(connectionPath(flow)).baseLength,
     settings:()=>({
-      mode:state.settings.animationMode,speed:state.settings.animationSpeed,
-      processing:processingPhaseEnabled(),loop:state.settings.loopAnimation!==false
+      mode:state.settings.animationMode,speed:playbackPreferences().animationSpeed,
+      playbackRate:playbackPreferences().playbackRate,
+      defaults:playbackPreferences().timingDefaults,
+      processing:processingPhaseEnabled(),loop:loopEnabled()
     }),
     selection:currentMessageIndex,
     prepare(){
@@ -158,25 +167,20 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     onFrame:renderPlaybackFrame
   });
   const animation=playback.state;
-  const {start:startAnimation,preview:previewMessage,move:moveMessage,jump:jumpToMessage,
-    inspect:inspectPhase,busy:manualMessageBusy}=playback;
-  const normalizeAnimationSpeed=motion.normalizeSpeed;
-
-  function speedToRangeValue(value){
-    return normalizeAnimationSpeed(value);
-  }
-
-  function speedDisplayLabel(value){
-    return `${normalizeAnimationSpeed(value)}%`;
-  }
+  const liveTimeline=globalThis.MessageFlowPlaybackTimeline.create({
+    playback,icon,escapeHtml,onLayout:()=>{renderCanvas();queuePresentationFit();},
+    onRange:renderToolbarState
+  });
+  const {preview:previewMessage,move:moveMessage,jump:jumpToMessage,busy:manualMessageBusy}=playback;
 
   function defaultState(){
-    return {
+    return scenarios.attach({
       components: [],
       messageFlows: [],
       settings: {
         animationMode: 'auto',
         animationSpeed: 50,
+        playbackRate: 1,
         loopAnimation: true,
         autoContinueAfterArrival: false,
         autoContinueDelay: 1200,
@@ -194,6 +198,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
         presentationPanelTab: 'details',
         showInactiveConnectionsInPresentation: true,
         showTokenMessageInPresentation: true,
+        showScenarioNameInPresentation: false,
         showProcessingActionInPresentation: false,
         diagramFileName: 'Untitled diagram.json',
         flowPanelOpen: true,
@@ -208,7 +213,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
         expandedFlowId: null,
         presentationMode: false
       }
-    };
+    });
   }
 
   function loadInitialState(){
@@ -227,20 +232,34 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
   function mergeDefaults(parsed){
     const base = defaultState();
     const components = Array.isArray(parsed.components) ? parsed.components : [];
-    const messageFlows = documents.orderedSteps(parsed.messageFlows || []);
-    return {
-      components,
-      messageFlows,
+    const state=scenarios.attach({
+      components,scenarios:parsed.scenarios,activeScenarioId:parsed.activeScenarioId,messageFlows:parsed.messageFlows,
       settings: { ...base.settings, ...(parsed.settings || {}), diagramTheme:parsed.settings?.diagramTheme || 'custom', flowPanelOpen: (parsed.settings && Object.prototype.hasOwnProperty.call(parsed.settings, 'flowPanelOpen')) ? parsed.settings.flowPanelOpen : true },
       ui: { ...base.ui, ...(parsed.ui || {}), selectedComponentIds: [], selectedFlowId: null }
-    };
+    });
+    for(const scenario of state.scenarios){
+      scenario.messageFlows=documents.orderedSteps(scenario.messageFlows);
+      scenario.playback.animationSpeed=normalizeAnimationSpeed(scenario.playback.animationSpeed);
+    }
+    return state;
+  }
+
+  // Reuse a committed version on explicit save, even while a live edit is pending.
+  let savedVersion,portableVersion;
+  function committedDocument(){
+    const current=history.document();
+    if(current!==savedVersion){
+      savedVersion=current;
+      portableVersion=scenarios.portable(current);
+    }
+    return portableVersion;
   }
 
   function saveLocal(silent=false,resume=false,defer=false){
     if(flowEditorOriginalAll || autosave.conflicted())return;
-    const updated=history.preferences(documentSettings());
+    const updated=history.preferences(documentSettings(),state.activeScenarioId,playbackPreferences());
     if(!updated && silent && !resume && !saveError)return;
-    saves.schedule(history.document(),{explicit:!silent,resume,defer});
+    saves.schedule(committedDocument(),{explicit:!silent,resume,defer});
   }
 
   function saveStatusChanged({pending,success,explicit,error}){
@@ -295,8 +314,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
 
   function snapshot(){
     elements.sync(state.components,calculations.components(state.components));
-    return {schemaVersion:1,components:state.components,messageFlows:state.messageFlows,
-      settings:documentSettings(),ui:state.ui};
+    return {...scenarios.journal(state),settings:documentSettings()};
   }
 
   function pushHistory(label,options){
@@ -304,7 +322,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     const token=history.commit(snapshot(),label,options);
     if(token){
       renderHistory();
-      saves.schedule(history.document());
+      saves.schedule(committedDocument());
     }
     return token;
   }
@@ -317,13 +335,18 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     appearance?.close(true);
     resetConnectionDraft(false);
     clearSelection();
-    const restored=history[direction](state);
-    state={...restored,ui:defaultState().ui};
+    const restored=history[direction](scenarios.journal(state));
+    if(restored.activeScenarioId!==state.activeScenarioId){
+      sidebarTab='flow';
+      flowPanel.newDiagram();
+    }
+    state=scenarios.attach({...scenarios.expand(restored),ui:defaultState().ui});
+
     currentFileName=state.settings.diagramFileName;
     state.settings.activeCanvasMode='select';
-    history.preferences(documentSettings());
+    history.preferences(documentSettings(),state.activeScenarioId,playbackPreferences());
     stopAnimation(false);
-    saves.schedule(history.document());
+    saves.schedule(committedDocument());
   }
 
   function undo(){navigateHistory('undo');}
@@ -337,7 +360,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
   function clamp(v,min,max){ return Math.max(min, Math.min(max, v)); }
   function snap(v){ return state.settings.snapToGrid ? Math.round(v / GRID) * GRID : v; }
   function escapeHtml(str){ return String(str ?? '').replace(/[&<>"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch])); }
-  function stripUiText(str){ return String(str ?? '').trim(); }
+
 
   function componentName(componentId){
     const c = findComponent(componentId);
@@ -346,12 +369,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
   function findComponent(componentId){ return calculations.components(state.components).get(componentId); }
   function findFlow(flowId){ return calculations.flows(state.messageFlows).get(flowId); }
 
-  function parseSequence(value){
-    const raw = String(value ?? '').trim();
-    const numeric = Number(raw);
-    if(raw && Number.isFinite(numeric)) return { raw, order:numeric, valid:true };
-    return { raw, order:Number.MAX_SAFE_INTEGER, valid:false };
-  }
+  function playbackPreferences(){return scenarios.active(state).playback;}
 
   function orderedFlows(){
     return state.messageFlows.slice();
@@ -364,14 +382,25 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
   function selectedFlow(){ return state.ui.selectedFlowId ? findFlow(state.ui.selectedFlowId) : null; }
 
 
+  function loopEnabled(){
+    return state.ui.presentationMode && state.settings.animationMode==='auto' && state.settings.loopAnimation!==false;
+  }
+
   function setAnimationModeUi(mode){
-    if(!els.modeSelect) return;
-    const selectedMode = mode === 'auto' ? 'auto' : 'step';
-    els.modeSelect.querySelectorAll('input[name="animationMode"]').forEach(input => {
-      const active = input.value === selectedMode;
-      input.checked = active;
-      input.closest('.playModeOption')?.classList.toggle('active', active);
-    });
+    const auto=mode==='auto',label=auto?'Auto':'Manual';
+    const button=els.playbackMode,loop=els.loopAnimation;
+    if(button.dataset.mode!==mode){
+      button.dataset.mode=mode;
+      button.innerHTML=icon(auto?'automatic':'manual')+'<span>'+label+'</span>';
+      const action=auto?'Switch to Manual':'Switch to Auto';
+      button.setAttribute('aria-label',label+' playback. '+action);
+      button.title=auto?'Auto plays messages continuously. '+action:'Manual plays one message or group at a time. '+action;
+    }
+    loop.hidden=!state.ui.presentationMode;
+    loop.disabled=!auto;
+    loop.setAttribute('aria-pressed',String(loopEnabled()));
+    const target=playback.range?'the selected range':'the flow';
+    loop.title=!auto?'Switch to Auto to loop playback':loopEnabled()?'Stop repeating '+target:'Repeat '+target;
   }
 
   function resizeFlowPanelFromPointer(e){
@@ -435,7 +464,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     document.body.classList.toggle('focusFlow', !state.ui.presentationMode && !animation.running && !!state.ui.selectedFlowId && state.settings.focusSelectedFlow === true);
     $('focusFlowBtn').setAttribute('aria-pressed', String(state.settings.focusSelectedFlow === true));
     $('focusFlowBtn').classList.toggle('active', state.settings.focusSelectedFlow === true);
-    document.body.classList.toggle('hideInactiveConnections', state.ui.presentationMode && !state.settings.showInactiveConnectionsInPresentation);
+    document.body.classList.toggle('hideInactiveConnections', state.ui.presentationMode && !focusSettings().inactive);
     document.body.classList.toggle('panelClosed', state.ui.presentationMode && !state.settings.presentationPanelOpen);
     document.body.classList.toggle('flowPanelClosed', !state.ui.presentationMode && !state.settings.flowPanelOpen);
     els.canvasWrap.classList.toggle('plain', state.ui.presentationMode || !state.settings.showGrid);
@@ -470,30 +499,25 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     setAnimationModeUi(state.settings.animationMode);
     const isAutoMode = state.settings.animationMode === 'auto';
     const startButton = $('startBtn');
-    const startLabel = animation.manualWaiting ? 'Play next message' : !animation.running ? 'Start animation' : animation.paused ? 'Resume animation' : 'Pause animation';
+    const checkpoint=animation.phase==='checkpoint';
+    const startLabel = animation.atEnd ? 'Replay' : checkpoint ? 'Continue playback' : animation.manualWaiting ? 'Play next message' : !animation.running ? 'Start animation' : animation.paused ? 'Resume animation' : 'Pause animation';
     startButton.innerHTML = icon(animation.running && !animation.paused && !animation.manualWaiting ? 'pause' : 'play');
     startButton.title = startLabel;
     startButton.setAttribute('aria-label', startLabel);
-    $('loopAnimation').checked = state.settings.loopAnimation !== false;
     const groups = animationGroups();
     const messageIndex = currentMessageIndex();
-    $('prevMessageBtn').disabled = messageIndex <= 0;
+    const limits=playback.range ? playback.bounds(playback.timeline || durationEstimates().timeline(processingPhaseEnabled())) : {first:0,last:groups.length-1};
+    $('prevMessageBtn').disabled = messageIndex <= limits.first;
     const readyToPlay = !isAutoMode && ['ready','stopped'].includes(animation.phase);
-    $('nextMessageBtn').disabled = !groups.length || manualMessageBusy() || (!readyToPlay && messageIndex >= groups.length - 1);
+    $('nextMessageBtn').disabled = !groups.length || manualMessageBusy() || (!checkpoint && !readyToPlay && messageIndex >= limits.last);
     $('nextMessageBtn').title = manualMessageBusy() ? 'Wait for this message to finish, or resume playback' : readyToPlay ? 'Play this message (Right arrow)' : 'Next message (Right arrow)';
-    $('playbackModeHint').textContent = isAutoMode ? 'Auto continues through the flow.' : animation.phaseInspection ? 'Inspecting individual phases. Next message returns to message playback.' : 'Next plays one message, then waits. Messages marked Together play as a group.';
-    for(const field of ['showTokenMessageInPresentation','showProcessingActionInPresentation']) $(field).checked = state.settings[field];
+    $('showTokenMessageInPresentation').checked=state.settings.showTokenMessageInPresentation;
+    $('showScenarioNameInPresentation').checked=state.settings.showScenarioNameInPresentation;
+    $('showProcessingActionInPresentation').checked=playbackPreferences().showProcessingActionInPresentation;
+    focusControls.render(state.settings,reducedMotion.matches);
     startButton.disabled = !groups.length;
     $('stopBtn').disabled = !animation.running && animation.index < 0;
-    const prevBtn = $('prevBtn');
-    const nextBtn = $('nextBtn');
-    if(prevBtn){ prevBtn.disabled = isAutoMode || animation.paused || !animation.running || (animation.phase === 'transfer' && animation.index === 0); prevBtn.title = isAutoMode ? 'Choose Manual to inspect phases' : 'Previous phase'; }
-    if(nextBtn){ nextBtn.disabled = isAutoMode || animation.paused || animation.phase === 'transfer'; nextBtn.title = isAutoMode ? 'Choose Manual to inspect phases' : 'Next phase'; }
-    state.settings.animationSpeed = normalizeAnimationSpeed(state.settings.animationSpeed);
-    if(els.speedSelect){
-      els.speedSelect.value = speedToRangeValue(state.settings.animationSpeed);
-      if(els.speedDisplay) els.speedDisplay.textContent = speedDisplayLabel(state.settings.animationSpeed);
-    }
+    els.speedSelect.value=String(playbackPreferences().playbackRate);
     els.sideTitle.textContent = state.ui.presentationMode ? 'Presentation' : 'Flow Steps';
     const panelOpen = state.ui.presentationMode ? state.settings.presentationPanelOpen : state.settings.flowPanelOpen;
     els.closePanelBtn.innerHTML = icon(panelOpen ? 'next' : 'previous');
@@ -504,17 +528,6 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
       ? (panelOpen ? 'Close presentation panel' : 'Open presentation panel')
       : (panelOpen ? 'Collapse flow panel' : 'Expand flow panel');
     els.closePanelBtn.style.visibility = 'visible';
-    const inactiveBtn = $('inactiveConnectionsBtn');
-    if(inactiveBtn){
-      const showInactive = !!state.settings.showInactiveConnectionsInPresentation;
-      inactiveBtn.classList.toggle('active', showInactive);
-      inactiveBtn.style.display = state.ui.presentationMode ? 'inline-flex' : 'none';
-      inactiveBtn.setAttribute('aria-pressed', String(showInactive));
-      inactiveBtn.setAttribute('aria-label', `Show inactive connectors: ${showInactive ? 'yes' : 'no'}`);
-      inactiveBtn.title = `Show inactive connectors: ${showInactive ? 'yes' : 'no'}`;
-      const label = inactiveBtn.querySelector('.label');
-      if(label) label.textContent = `Show inactive connectors: ${showInactive ? 'Yes' : 'No'}`;
-    }
   }
 
   function renderSidebarTabs(){
@@ -540,22 +553,25 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     connectionPaths = calculations.connections(flows,components);
     const {settings,ui}=state;
     const editing=!ui.presentationMode && !animation.running;
+    updateCamera();
     renderer.viewport(settings,ui.presentationMode,!ui.presentationMode && !state.components.length && !placement,cursorForMode());
-    const group=activeGroup(),active=group?.flows || [];
-    const paths=animation.running ? playbackPaths(active) : null;
+    const group=activeGroup(),active=animation.processingFlows || group?.flows || [];
+    const focus=ui.presentationMode && settings.presentationFocus ?
+      focusModel.scene(focusSettings(),components,flows,group?.flows || [],animation.completed,animation.phase==='completed'):null;
+    const paths=animation.running ? playbackPaths(group?.flows || []) : null;
     const processing=animation.running && animation.phase==='processing' && processingPhaseEnabled();
     const frameItems=editing && ui.selectedComponentIds.length>1 && !placement && !connectSourceId &&
       settings.activeCanvasMode==='select' && drag?.type!=='selectBox' ? drag?.layoutItems || layoutItems() : [];
     renderer.drawConnections({flows,geometry:connectionPaths,paths,active:new Set(group?.ids),
-      completed:animation.completed,editing,selected:ui.selectedFlowId});
+      completed:animation.completed,editing,selected:ui.selectedFlowId,focus});
     renderer.drawComponents({items:state.components,byId:components,settings,ui,selectedFlow:selectedFlow(),
-      animation,active,processing,sizeAnchor:frameItems.length>1?frameItems[0].id:null,
+      animation,active,processing,focus,sizeAnchor:frameItems.length>1?frameItems[0].id:null,
       placing:!!placement,connecting:connectSourceId,pendingPort:connectSourcePortId,preview:!!drag?.preview});
     const fontSize = Math.max(15, Math.min(22, 13/settings.zoom));
     const layout=editing ? calculations.labels(flows,state.components,connectionPaths,fontSize) : null;
     labelPlacements=layout?.placements || new Map();
     renderer.drawLabels(layout,calculations.flows(flows),ui.selectedFlowId);
-    playbackRenderer.render({flows:active,paths,scale:presentationLabelScale(),components:state.components,
+    playbackRenderer.render({flows:group?.flows || [],paths,scale:presentationLabelScale(),components:state.components,
       byId:components,animation,reduced:reducedMotion.matches,processing,
       showNames:!ui.presentationMode || settings.showTokenMessageInPresentation});
     if(els.overlayLayer.firstChild)els.overlayLayer.replaceChildren();
@@ -685,7 +701,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
   function applyDiagramTheme(theme,palette){
     state.settings.diagramTheme=theme;state.settings.diagramPalette=palette;
     state.components.forEach(resetComponentAppearance);
-    state.messageFlows.forEach(f=>f.style={...f.style,color:theme==='monochrome'?'#525252':'#64748b',textColor:theme==='monochrome'?'#181818':'#202b3c',thickness:1.7,lineStyle:'solid',opacity:1,textOpacity:1});
+    documents.allSteps(state).forEach(f=>f.style={...f.style,color:theme==='monochrome'?'#525252':'#64748b',textColor:theme==='monochrome'?'#181818':'#202b3c',thickness:1.7,lineStyle:'solid',opacity:1,textOpacity:1});
     pushHistory('change diagram theme');renderAll();showToast('Diagram style applied');
   }
 
@@ -952,12 +968,15 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     const phase=animation.phase;
     if(phase==='transfer')return reducedMotion.matches ? .08 : animation.progress*.75;
     if(phase==='processing')return .8 + (reducedMotion.matches ? 0 : animation.progress*.2);
+    if(phase==='checkpoint' || phase==='delay')return 1;
     return phase==='arrived' ? (processingPhaseEnabled() ? .8 : 1) : 0;
   }
 
   function renderPlaybackFrame(){
-    playbackRenderer.frame(animation);
+    if(updateCamera())renderer.viewport(state.settings,true,false,cursorForMode());
+    playbackRenderer.frame(animation,presentationLabelScale());
     progressView.frame(playbackProgress());
+    liveTimeline.frame();
   }
 
   function renderPlaybackProgress(){
@@ -974,7 +993,9 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
   }
 
   function playbackPaths(flows){
-    const scale=presentationLabelScale();
+    // Keep transfer lanes fixed while the camera is interpolating.
+    const zoom=state.ui.presentationMode && presentationAutoFit && followCamera?.zoom(animation.index);
+    const scale=presentationLabelScale(zoom || state.settings.zoom);
     const cache=pathCache;
     if(cache && cache.scale===scale && cache.flows===flows &&
       flows.every((flow,i)=>cache.geometry[i]===connectionPath(flow)))return cache.paths;
@@ -1027,18 +1048,70 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
   }
 
   function beginMove(ids,anchorId){
-    return globalThis.MessageFlowSelectionMove.begin(state.components,state.messageFlows,ids,anchorId);
+    return globalThis.MessageFlowSelectionMove.begin(state.components,documents.allSteps(state),ids,anchorId);
+  }
+
+  function changeScenario(action,details){
+    const presenting=state.ui.presentationMode;
+    if(flowEditorOriginalAll || drag || (presenting && action!=='switch'))return;
+    const previous=state.activeScenarioId;
+    const source=scenarios.active(state);
+    const labels={timing:'change timing defaults',create:'create scenario',edit:source.name===details.name?'edit scenario':'rename scenario',
+      duplicate:'duplicate scenario',delete:'delete scenario',copy:details.steps?.length>1?'copy simultaneous steps':'copy step'};
+    if(action==='timing' && animation.running)stopAnimation(false);
+    if(!scenarios.change(state,action,details,id))return;
+    if(previous!==state.activeScenarioId){
+      onFlowDragEnd();
+      appearance?.close(true);
+      resetConnectionDraft(false);
+      clearSelection();
+      state.ui.expandedFlowId=null;
+      sidebarTab='flow';
+      flowPanel.newDiagram();
+      if(presenting && state.messageFlows.length)previewMessage(0);
+      else stopAnimation(false);
+      if(presenting){
+        refitPresentation();
+        els.svg.focus({preventScroll:true});
+      }
+    }
+    if(action==='switch')saveLocal(true);
+    else pushHistory(labels[action]);
+    if(previous===state.activeScenarioId)renderAll();
+    if(action==='copy'){
+      const name=state.scenarios.find(s=>s.id===details.targetId).name;
+      showToast('Copied '+(details.steps.length===1?'step':details.steps.length+' steps')+' to '+name);
+    }
+  }
+
+  function durationEstimates(){
+    return estimateTiming(execution().raw,playbackPreferences());
+  }
+
+  function renderDurations(){
+    const plan=durationEstimates();
+    stepTiming.render(flowPanel.rows(),plan);
+    if(!flowEditorOriginalAll)liveTimeline.render(playback.timeline || plan.timeline(processingPhaseEnabled()),{
+      scenario:state.activeScenarioId,
+      playbackRate:playbackPreferences().playbackRate,
+      index:currentMessageIndex()
+    });
+    const info=plan.byId.get(els.flowEditorBody.dataset.flowId);
+    if(info)timingPreview?.update(info,playbackPreferences().timingDefaults);
   }
 
   function renderFlowPanel(){
     if(flowReorder?.active())return;
     const active=activeFlowIds();
+    scenarioControls.render(execution().raw);
     flowPanel.render({
+      canCopy:state.scenarios.length>1,
       components:state.components,groups:execution().raw,active,selected:state.ui.selectedFlowId,
       expanded:state.ui.expandedFlowId,
       canAdd:state.components.some(canConnect),
       item:(flow,options)=>flowItemHtml(flow,options,active.has(flow.id))
     });
+    renderDurations();
   }
 
   function flowItemHtml(flow,{compact,partial},active){
@@ -1046,7 +1119,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     const route=`${componentName(flow.sourceComponentId)} → ${componentName(flow.targetComponentId)}`,n=escapeHtml(flow.sequenceNumber),hidden=!!flow.hiddenInDrawingMode;
     const timing=flow.sequenceNumber===1?'First message':flow.timing==='withPrevious'?'Together with previous':'After previous';
     const name=escapeHtml(flow.messageText || 'Message');
-    const actions=`<div class="flowCardActions">
+    const actions=`<div class="flowCardActions"><span class="stepDuration"></span>
       <button type="button" data-action="toggle-connector-visibility" aria-label="${hidden?'Show':'Hide'} connection for step ${n}" aria-pressed="${!hidden}" title="${hidden?'Show':'Hide'} while editing, playback is unchanged">${icon(hidden?'eyeOff':'eye')}</button>
       ${compact?'':`<button type="button" data-action="duplicate-flow" aria-label="Duplicate step ${n}" title="Duplicate step">${icon('copy')}</button>`}
       <button type="button" data-action="edit-flow" aria-label="Edit step ${n}" title="Edit step">${icon('pencil')}</button>
@@ -1071,6 +1144,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
       <div class="moveStepActions"><button data-action="move-up" ${first||partial?'disabled':''}>${icon('up')}Move up</button><button data-action="move-down" ${last||partial?'disabled':''}>${icon('down')}Move down</button></div>
       <div class="detailActions">
         ${compact?`<button data-action="duplicate-flow" aria-label="Duplicate step ${flow.sequenceNumber}">${icon('copy')}Duplicate step</button>`:''}
+        ${state.scenarios.length>1?`<button data-action="copy-step">${icon('copy')}Copy to scenario…</button>`:''}
         <button data-action="start-here">${icon('play')}Play from here</button>
         <button data-action="reset-label" ${flow.labelOffset?'':'disabled'}>${icon('reset')}Reset label position</button>
         <button data-action="delete-flow" class="danger">${icon('trash')}Delete step</button>
@@ -1084,6 +1158,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
       <div class="formRow"><label>Source</label>${componentSelectHtml('sourceComponentId',flow.sourceComponentId)}</div><div class="formRow"><label>Target</label>${componentSelectHtml('targetComponentId',flow.targetComponentId)}</div>
       <div class="formRow wide"><label>Timing</label><select data-edit="timing" ${first?'disabled':''}><option value="afterPrevious" ${flow.timing!=='withPrevious'?'selected':''}>${first?'First message':'After previous'}</option><option value="withPrevious" ${flow.timing==='withPrevious'?'selected':''}>With previous</option></select></div>
       <div class="formRow wide"><label>Processing action</label><textarea data-edit="actionText" rows="3" placeholder="What happens at the destination?">${escapeHtml(flow.actionText||'')}</textarea></div><div class="formRow wide"><label>Notes</label><textarea data-edit="notes" rows="2" placeholder="Optional context">${escapeHtml(flow.notes||'')}</textarea></div></section>
+      ${stepTiming.editor(flow)}
       <details class="flowEditorAdvanced"><summary>Routing and step order</summary><section class="flowEditorSection" aria-label="Connection routing"><div class="formRow"><label>Source port</label>${portSelectHtml('sourcePortId',flow.sourcePortId||'',flow.sourceComponentId)}</div><div class="formRow"><label>Target port</label>${portSelectHtml('targetPortId',flow.targetPortId||'',flow.targetComponentId)}</div><div class="formRow"><label>Style</label><select data-edit="connectionStyle">${[['straight','Straight'],['arc','Curved'],['angular','Elbow']].map(([v,l])=>`<option value="${v}" ${flow.connectionStyle===v?'selected':''}>${l}</option>`).join('')}</select></div><div class="formRow"><label>${orderLocked?'Order (search active)':'Order'}</label><div class="stepOrderSpinner"><button data-action="step-order-up" aria-label="Move step up" ${first||orderLocked?'disabled':''}>${icon('up')}</button><span data-step-order-display>${escapeHtml(flow.sequenceNumber)}</span><button data-action="step-order-down" aria-label="Move step down" ${orderLocked||orderedFlows().at(-1)?.id===flow.id?'disabled':''}>${icon('down')}</button></div></div></section></details>
       <details class="flowEditorAdvanced"><summary>Processing image${flow.processingImageDataUrl?' · Attached':''}</summary><section class="flowEditorSection flowEditorImageSection" aria-label="Processing image">${flow.processingImageDataUrl?`<img class="stepImage" src="${escapeHtml(flow.processingImageDataUrl)}" alt="Processing image">`:'<p class="propertyHint">Add an image to show while this step is processing.</p>'}<div class="detailActions"><button data-action="upload-image" type="button">Upload / replace image</button><button data-action="remove-image" type="button" ${flow.processingImageDataUrl?'':'disabled'}>Remove image</button></div></section></details></div>`;
   }
@@ -1267,14 +1342,15 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
 
   let detailInputs=null;
   function renderMessageDetails(flows){
-    const inputs=flows.flatMap(f=>[f.messageText,f.actionText,f.notes,f.processingImageDataUrl,
-      componentName(f.sourceComponentId),componentName(f.targetComponentId)]);
+    const emptyScenario=!state.messageFlows.length && !scenarios.isDefault(state);
+    const inputs=[emptyScenario,...flows.flatMap(f=>[f.messageText,f.actionText,f.notes,f.processingImageDataUrl,
+      componentName(f.sourceComponentId),componentName(f.targetComponentId)])];
     if(detailInputs && inputs.length===detailInputs.length && inputs.every((value,i)=>value===detailInputs[i]))return;
     detailInputs=inputs;
     const summary = motion.summary(flows,componentName);
-    $('presentationMessage').textContent = summary.name || 'Your flow, one message at a time';
+    $('presentationMessage').textContent = emptyScenario?'No steps in this scenario':summary.name || 'Your flow, one message at a time';
     $('presentationMessage').title=$('presentationMessage').textContent;
-    $('presentationRoute').textContent = summary.route || 'Choose a message below or press Play to begin.';
+    $('presentationRoute').textContent = emptyScenario?'Add steps in the Flow panel to start playback.':summary.route || 'Choose a message below or press Play to begin.';
 
     $('presentationRoute').title=$('presentationRoute').textContent;
     els.presentationStepLabel.textContent = flows.length > 1 ? 'Simultaneous messages' : 'Message details';
@@ -1296,8 +1372,8 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     const count = flows.length > 1 ? group.first + '–' + group.last : group?.first;
 
     const counter = flows.length ? (flows.length > 1 ? 'Messages ' : 'Message ') + count + ' of ' + ordered.length : ordered.length + ' messages';
-    const phase = ({transfer:'Sending',arrived:'Received',processing:'Processing',completed:'Finished',ready:'Ready',stopped:'Ready'})[animation.phase] || 'Ready';
-    const phaseLabel = animation.manualWaiting ? 'Waiting for Next' : animation.paused ? 'Paused · ' + phase : phase;
+    const phase = ({transfer:'Sending',arrived:'Received',processing:'Processing',delay:'Delay',checkpoint:'Checkpoint',completed:'Finished',ready:'Ready',stopped:'Ready'})[animation.phase] || 'Ready';
+    const phaseLabel = animation.atEnd ? (playback.range?'End of range':'Finished') : animation.phase==='checkpoint' ? 'Press Play to continue' : animation.manualWaiting ? 'Waiting for Next' : animation.paused ? 'Paused · ' + phase : phase;
     $('playbackCounter').textContent = counter;
     $('playbackPhase').textContent = ordered.length ? phaseLabel : 'Connect components to play';
     $('playbackSummary').title = counter + ' · ' + $('playbackPhase').textContent;
@@ -1309,7 +1385,13 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     progressView.renderTimeline(groups,index,(group,i) => {
       const names = group.flows.map(f => f.messageText || 'Message').join(' + ');
       // Keep the navigation name stable as its nested progress value changes.
-      return `<button class="timelineMessage" data-presentation-group="${i}" aria-label="${escapeHtml(group.label+'. '+names)}" aria-current="${i===index?'step':'false'}"><span class="timelineNumber">${escapeHtml(group.label)}</span><span class="timelineText">${escapeHtml(names)}${group.flows.length>1?'<small>Together</small>':''}</span>${stepCompletionHtml()}${stepProgressHtml()}</button>`;
+      const caption=escapeHtml(group.label+'. '+names);
+      return `<div class="presentationStep">
+        <button class="timelineMessage" data-presentation-group="${i}" aria-label="${caption}" aria-current="${i===index?'step':'false'}">
+          <span class="timelineNumber">${escapeHtml(group.label)}</span><span class="timelineText">${escapeHtml(names)}${group.flows.length>1?'<small>Together</small>':''}</span>${stepCompletionHtml()}${stepProgressHtml()}
+        </button>
+        <button type="button" class="playFromHere" data-play-group="${i}" title="Play from here" aria-label="Play from here · ${caption}">${icon('play')}</button>
+      </div>`;
     });
     renderPlaybackProgress();
   }
@@ -1325,6 +1407,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
 
   function populateFlowEditor(flow){
     if(!flow) return;
+    timingPreview?.stop();
     els.flowEditorTitle.textContent=insertionDraft?'Insert step '+flow.sequenceNumber:`Edit step ${flow.sequenceNumber}: ${flow.messageText || 'Message'}`;
 
     els.flowEditorBody.dataset.flowId = flow.id;
@@ -1332,6 +1415,11 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     els.flowEditorBody.innerHTML = flowEditorHtml(flow);
     els.flowEditorBody.querySelectorAll('details').forEach((d,i)=>d.open=opened[i] || false);
     associateLabels(els.flowEditorBody);
+    timingPreview=stepTiming.createStudio(els.flowEditorBody,{
+      flow:findFlow(flow.id),shape:componentShapeEl,
+      source:findComponent(flow.sourceComponentId),target:findComponent(flow.targetComponentId)
+    });
+    timingPreview.update(durationEstimates().byId.get(flow.id),playbackPreferences().timingDefaults);
   }
 
   function associateLabels(container){
@@ -1400,6 +1488,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     const flowId=els.flowEditorBody.dataset.flowId;
     const original=flowEditorOriginalAll,draft=insertionDraft;
     if(mode==='ok'){
+      if(!stepTiming.validate(els.flowEditorBody))return;
       const flow=findFlow(flowId);
       if(flow)flow.messageText=flow.messageText.trim() || 'Message';
     }else{
@@ -1409,6 +1498,8 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
         state.ui.selectedComponentIds=draft.components;
       }
     }
+    timingPreview?.stop();
+    timingPreview=null;
     flowEditorOriginalAll=null;
     insertionDraft=null;
     orderLocked=false;
@@ -1432,6 +1523,14 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
   function onFlowEditorInput(e){
     // Hiding the dialog can emit a final change event after Cancel restored state.
     if(!flowEditorOriginalAll) return;
+    if(e.target.matches('[data-duration],[data-checkpoint]')){
+      const flow=findFlow(els.flowEditorBody.dataset.flowId);
+      const timing=stepTiming.read(els.flowEditorBody);
+      if(timing)flow.animationTiming=timing;
+      else delete flow.animationTiming;
+      renderDurations();
+      return;
+    }
     const field = e.target.dataset.edit;
     if(!field) return;
     const flowId = els.flowEditorBody.dataset.flowId;
@@ -1720,16 +1819,27 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     state.ui.selectedFlowId = null;
   }
 
-  function deleteSelection(verb='delete'){
-    const ids = elements.descendants(state.ui.selectedComponentIds,state.components);
+  function deleteSelection(verb='delete',members=state.ui.selectedComponentIds){
+    const ids = elements.descendants(members,state.components);
     if(ids.size){
+      const impacts=scenarios.affected(state,ids);
+      if(impacts.some(({scenario})=>scenario.id!==state.activeScenarioId)){
+        const counts=impacts.map(({scenario,count})=>scenario.name+' — '+count+(count===1?' step':' steps'));
+        if(!confirm((verb==='cut'?'Cut':'Delete')+' shared '+(ids.size===1?'component':'components')+
+          '? This removes the following steps from the diagram.\n\n'+counts.join('\n')))return false;
+      }
       state.components = state.components.filter(c => !ids.has(c.id));
       state.components.forEach(c=>{if(ids.has(c.annotatedElementId))delete c.annotatedElementId;});
-      renumberFlows(retainFlows(f => !ids.has(f.sourceComponentId) && !ids.has(f.targetComponentId)));
+      for(const {scenario} of impacts){
+        const kept=panelSteps.retain(motion.groups(scenario.messageFlows),f=>!ids.has(f.sourceComponentId) && !ids.has(f.targetComponentId));
+        scenario.messageFlows=documents.numberSteps(kept);
+      }
+      if(animation.running)stopAnimation(false);
+
       clearSelection();
       pushHistory(componentAction(verb,ids.size));
       renderAll();
-      return;
+      return true;
     }
     if(state.ui.selectedFlowId){
       const idToDelete = state.ui.selectedFlowId;
@@ -1807,12 +1917,14 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
   function copySelection(cut=false){
     const ids = selectionMembers();
     if(!ids.size) return showToast('Select components to copy');
-    clipboard = {
+    const copy = {
       components: structuredClone(state.components.filter(c => ids.has(c.id))),
       flows: structuredClone(flowsForCopy(ids))
     };
-    if(cut){state.ui.selectedComponentIds=[...ids];deleteSelection('cut');}
-    else { showToast('Copied'); renderToolbarState(); }
+    if(cut && !deleteSelection('cut',[...ids]))return;
+    clipboard=copy;
+    if(!cut)showToast('Copied');
+    renderToolbarState();
   }
 
   function pasteSelection(){
@@ -1847,28 +1959,15 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
   }
 
   function validateFlow(showSuccess=true){
-    const errors = [];
-    const names = new Set();
-    state.components.forEach(c => {
-      if(!stripUiText(c.name)) errors.push('A component has an empty name.');
-    });
-    state.messageFlows.forEach(f => {
-      if(!findComponent(f.sourceComponentId)) errors.push(`Flow ${f.sequenceNumber || f.id} has a missing source component.`);
-      if(!findComponent(f.targetComponentId)) errors.push(`Flow ${f.sequenceNumber || f.id} has a missing target component.`);
-      if(!stripUiText(f.messageText)) errors.push(`Flow ${f.sequenceNumber || f.id} has no message text.`);
-      if(!String(f.sequenceNumber ?? '').trim()) errors.push(`A flow has no sequence number.`);
-      if(String(f.sequenceNumber ?? '').trim() && !parseSequence(f.sequenceNumber).valid) errors.push(`Sequence/order value ${f.sequenceNumber} is invalid. Use values like 3.`);
-      if(f.timing !== 'afterPrevious' && f.timing !== 'withPrevious') errors.push(`Flow ${f.sequenceNumber || f.id} has an invalid timing option.`);
-      if(names.has(String(f.sequenceNumber))) errors.push(`Sequence number ${f.sequenceNumber} is used more than once.`);
-      names.add(String(f.sequenceNumber));
-    });
-    if(!state.messageFlows.length) errors.push('No message flows exist yet.');
+    const current=scenarios.active(state);
+    const errors=scenarios.issues(current,state.components);
     if(errors.length){
+      const label=scenarios.isDefault(state)?'':' · '+current.name;
       showToast(errors[0]);
-      alert('Validation issues:\n\n' + errors.map(e => `• ${e}`).join('\n'));
+      alert('Validation issues'+label+'\n\n'+errors.map(e=>'• '+e).join('\n'));
       return false;
     }
-    if(showSuccess) showToast('Flow is valid');
+    if(showSuccess)showToast('Flow is valid');
     return true;
   }
 
@@ -1882,7 +1981,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
   function activeFlowIds(){ return new Set(activeGroup()?.ids); }
   function activeSequenceLabel(){ return activeGroup()?.label || activeFlow()?.sequenceNumber || ''; }
 
-  function processingPhaseEnabled(){ return !state.ui.presentationMode || state.settings.showProcessingActionInPresentation; }
+  function processingPhaseEnabled(){ return !state.ui.presentationMode || playbackPreferences().showProcessingActionInPresentation; }
   function currentMessageIndex(){
     const {groups,groupById}=execution();
     const selected = groupById.get(state.ui.selectedFlowId) ?? -1;
@@ -1898,6 +1997,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     if(event==='paused'){
       renderToolbarState();
       renderImagePanels();
+      liveTimeline.frame();
       updateStatus();
     }else renderAll();
     if(event==='completed')showToast('Animation completed');
@@ -1906,6 +2006,15 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
   function stopAnimation(show=true){
     playback.stop();
     if(show)showToast('Animation stopped');
+  }
+
+  function playFromHere(index){
+    if(playback.range){
+      const plan=playback.timeline || durationEstimates().timeline(processingPhaseEnabled());
+      const start=plan.entries[index]?.start;
+      if(start<playback.range.start || start>=playback.range.end)playback.setRange(null);
+    }
+    playback.start(index);
   }
 
   function pauseResume(){
@@ -1920,7 +2029,13 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     $('presentationDetailsBtn').setAttribute('aria-expanded',String(open));
     $('presentationDetailsBtn').setAttribute('aria-label',open?'Hide presentation details':'Show presentation details');
     $('presentationDetailsBtn').title=open?'Hide presentation panel':'Show details and flow overview';
-    $('presentationFitBtn').setAttribute('aria-pressed',String(presentationAutoFit));
+    const fit=$('presentationFitBtn'),follow=focusSettings().follow;
+    fit.setAttribute('aria-pressed',String(presentationAutoFit));
+    fit.toggleAttribute('data-follow',!!follow);
+    fit.querySelector('.label').textContent=follow?'Follow':'Fit';
+    fit.setAttribute('aria-label',follow?'Follow active message':'Fit diagram');
+    fit.title=follow?(presentationAutoFit?'Following active message':'Resume following active message'):
+      'Fit diagram · keep fitted when the layout changes';
     $('presentationZoomValue').textContent=`${Math.round(state.settings.zoom*100)}%`;
     const fullscreen=!!document.fullscreenElement,button=$('presentationFullscreenBtn');
     button.disabled=!document.fullscreenEnabled && !fullscreen;
@@ -1962,44 +2077,69 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     presentationFitFrame=requestAnimationFrame(()=>{presentationFitFrame=null;refitPresentation();});
   }
 
+  function focusSettings(){
+    return focusModel.resolve(state.settings);
+  }
+
+  function updateCamera(){
+    if(!state.ui.presentationMode || !presentationAutoFit || !followCamera)return false;
+    const duration=playback.timeline?.entries[animation.index]?.transfer.duration;
+    const view=followCamera.at(animation,duration,reducedMotion.matches) || overview;
+    const {zoom,panX,panY}=state.settings;
+    if(zoom===view.zoom && panX===view.panX && panY===view.panY)return false;
+    Object.assign(state.settings,view);
+    const value=Math.round(view.zoom*100)+'%';
+    if($('presentationZoomValue').textContent!==value)$('presentationZoomValue').textContent=value;
+    return true;
+  }
+
   function refitPresentation(){
     if(!state.ui.presentationMode || !presentationAutoFit)return;
     const rect=els.svg.getBoundingClientRect(),padding=24;
     if(rect.width<=padding*2||rect.height<=padding*2)return;
-    const components=Array.from(els.componentsLayer.children,el=>el.getBBox());
+    // Measure the diagram independently of the currently highlighted group.
+    const components=new Map(Array.from(els.componentsLayer.children,el=>{
+      const box=el.firstElementChild?.classList.contains('focusOutline')?
+        focusModel.bounds(Array.from(el.children).slice(1).map(node=>node.getBBox())):el.getBBox();
+      return [el.dataset.id,box];
+    }));
     const paths=new Map(Array.from(els.connectionsLayer.querySelectorAll('.flowPath'),el=>[el.dataset.id,el.getBBox()]));
     const groups=animationGroups();
-    function boundsAt(zoom){
-      const boxes=[...components,...paths.values()],scale=presentationLabelScale(zoom);
+    function extras(flows,zoom){
+      const boxes=[],scale=presentationLabelScale(zoom);
       if(state.settings.showTokenMessageInPresentation){
-        for(const flow of orderedFlows()){
+        for(const flow of flows){
           const box=paths.get(flow.id);if(!box)continue;
           const label=tokenLabel(flow),width=label.width*scale,height=(12+label.lines.length*17)*scale;
           boxes.push({x:box.x-width/2,y:box.y+16*scale,width:box.width+width,height:box.height+height});
         }
       }
-      if(state.settings.showProcessingActionInPresentation){
-        for(const group of groups){
-          const callouts=globalThis.MessageFlowLabels.layoutCallouts(processingItems(group.flows,scale),state.components);
-          boxes.push(...callouts.values());
-        }
+      if(playbackPreferences().showProcessingActionInPresentation){
+        const callouts=globalThis.MessageFlowLabels.layoutCallouts(processingItems(flows,scale),state.components);
+        boxes.push(...callouts.values());
       }
-      if(!boxes.length)return {x:0,y:0,width:640,height:360};
-      const x=Math.min(...boxes.map(b=>b.x)),y=Math.min(...boxes.map(b=>b.y));
-      return {x,y,width:Math.max(1,Math.max(...boxes.map(b=>b.x+b.width))-x),height:Math.max(1,Math.max(...boxes.map(b=>b.y+b.height))-y)};
+      return boxes;
+    }
+    function boundsAt(zoom){
+      return focusModel.bounds([...components.values(),...paths.values(),...groups.flatMap(group=>extras(group.flows,zoom))]);
     }
     // Labels have a minimum screen size, so their world-space bounds depend on zoom.
-    // Find the largest fit once for all messages; playback never moves the camera.
+    // Keep a full-diagram view for Overview and for the stopped state.
     let low=.01,high=MAX_ZOOM;
     for(let i=0;i<22;i++){
       const zoom=(low+high)/2,bounds=boundsAt(zoom);
       if(bounds.width*zoom<=rect.width-padding*2 && bounds.height*zoom<=rect.height-padding*2)low=zoom;
       else high=zoom;
     }
-    const bounds=boundsAt(low);
-    state.settings.zoom=low;
-    state.settings.panX=rect.width/2-(bounds.x+bounds.width/2)*low;
-    state.settings.panY=rect.height/2-(bounds.y+bounds.height/2)*low;
+    const area={x:0,y:0,width:rect.width,height:rect.height};
+    overview=focusModel.center(boundsAt(low),area,low);
+    const settings=focusSettings();
+    // The full-diagram fit and measured geometry stay valid during a zoom drag.
+    const entries=groups.map(({flows},index)=>({flows,index}));
+    buildFollowCamera=options=>focusModel.camera(options,entries,area,calculations.components(state.components),
+      id=>components.get(id),flow=>paths.get(flow.id),extras);
+    followCamera=settings.follow?buildFollowCamera(settings):null;
+    Object.assign(state.settings,overview);
     renderCanvas();renderToolbarState();
   }
 
@@ -2059,7 +2199,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
   }
 
   function diagramJsonString(){
-    return JSON.stringify(snapshot(), null, 2);
+    return JSON.stringify({...scenarios.portable(snapshot()),ui:state.ui}, null, 2);
   }
 
   function normalizedJsonFileName(name){
@@ -2080,6 +2220,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
       const candidate = mergeDefaults(documents.normalizeDiagram(JSON.parse(text)));
       candidate.settings.diagramFileName = normalizedJsonFileName(sourceName || candidate.settings.diagramFileName);
       stopAnimation(false);
+      liveTimeline.reset();
       resetConnectionDraft(false);
       sidebarTab = 'flow';
       flowPanel.newDiagram();
@@ -2088,7 +2229,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
       clearSelection();
       pushHistory('import diagram',{replace:true});
       renderAll();
-      const large=state.messageFlows.filter(f=>f.processingImageDataUrl && images.imageSize(f.processingImageDataUrl)>=images.largeImage);
+      const large=documents.allSteps(state).filter(f=>f.processingImageDataUrl && images.imageSize(f.processingImageDataUrl)>=images.largeImage);
       showToast(large.length?'Large processing images can increase file size. See File → Storage.':`Loaded ${sourceName}`);
       return true;
     }catch(err){
@@ -2109,8 +2250,10 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     reader.readAsText(file);
   }
 
-  function exportSnapshot(){
-    const exportDoc=snapshot(),flows=orderedFlows(),host=svgEl('svg',{width:1,height:1,'aria-hidden':'true'});
+  function exportSnapshot(scenarioId){
+    const scenario=state.scenarios.find(s=>s.id===scenarioId);
+    const flows=scenario.messageFlows,host=svgEl('svg',{width:1,height:1,'aria-hidden':'true'});
+    elements.sync(state.components,calculations.components(state.components));
     const geometry=calculations.connections(flows,calculations.components(state.components));
     host.style.cssText='position:fixed;left:-10000px;top:0;pointer-events:none';
     // Capture portable geometry synchronously, without changing state or the live SVG.
@@ -2129,7 +2272,10 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
         return {...structuredClone(flow),...path,length,bounds:{x:b.x,y:b.y,width:b.width,height:b.height}};
       });
       const rect=els.svg.getBoundingClientRect();
-      return {components,flows:paths,settings:exportDoc.settings,presentation:state.ui.presentationMode,selectedIndex:Math.max(0,currentMessageIndex()),
+      return {components,flows:paths,settings:{...documentSettings(),...scenario.playback},
+        selectedIndex:scenario.id===state.activeScenarioId?Math.max(0,currentMessageIndex()):0,
+        scenarioName:scenarios.isDefault(state)?'':scenario.name,
+        issues:scenarios.issues(scenario,state.components),
         name:(currentFileName || 'Message flow').replace(/\.json$/i,''),
         viewport:{x:-state.settings.panX/state.settings.zoom,y:-state.settings.panY/state.settings.zoom,width:rect.width/state.settings.zoom,height:rect.height/state.settings.zoom}};
     }finally{host.remove();}
@@ -2137,8 +2283,8 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
 
   function openExport(){
     if(inlineEditor)closeInlineEditor(true);
-    $('fileMenu').open=false;$('playbackOptions').open=false;
-    exportDialog.open(exportSnapshot());
+    $('fileMenu').open=false;
+    exportDialog.open(state.scenarios.map(({id,name})=>({id,name})),state.activeScenarioId,exportSnapshot);
   }
 
   function downloadBlob(content, filename, type){
@@ -2208,15 +2354,17 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
   }
 
   function loadExample(){
-    if(state.components.length || state.messageFlows.length){
+    if(state.components.length || state.messageFlows.length || !scenarios.isDefault(state)){
       if(!confirm('Replace current diagram with the example?')) return;
     }
     resetConnectionDraft(false);
     sidebarTab = 'flow';
     flowPanel.newDiagram();
     stopAnimation(false);
+    liveTimeline.reset();
     state = defaultState();
     state.settings.diagramFileName = 'Order flow example.json';
+    state.settings.showScenarioNameInPresentation=true;
     currentFileName = state.settings.diagramFileName || 'event-flow-designer.json';
     const exampleProcessingImage = (title, subtitle, icon, color) => {
       const escapeXml = value => String(value || '')
@@ -2317,7 +2465,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
       }
     ];
 
-    state.messageFlows = defs.map((d, i) => ({
+    const makeSteps=steps=>structuredClone(steps).map((d, i) => ({
       id:id('flow'),
       sourceComponentId:byName[d.source],
       targetComponentId:byName[d.target],
@@ -2336,6 +2484,22 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
       visibleInEditor:true
     }));
 
+    const success=scenarios.active(state);
+    success.name='Successful order';
+    success.description='Reserve stock, authorize payment and confirm the order.';
+    success.messageFlows=makeSteps(defs);
+    const declined=[
+      ...defs.slice(0,4),
+      {...defs[4],message:'Payment Declined',action:'Mark the order as unpaid and cancel the reservation',
+        color:'#be123c',image:exampleProcessingImage('Payment declined','Payment was not authorized','×','#be123c')},
+      {...defs[1],message:'Release Stock',action:'Return the reserved items to available stock',
+        controlPoint:{x:688,y:42},color:'#b45309',image:exampleProcessingImage('Release stock','Return reserved items to inventory','↩','#b45309')},
+      {source:'Order Service',target:'Web UI',message:'Order Rejected',action:'Ask the customer to try a different payment method',
+        sourcePortId:makePortId('left',.8),targetPortId:makePortId('right',.82),controlPoint:{x:270,y:316},
+        color:'#be123c',image:exampleProcessingImage('Order rejected','Choose another payment method','!','#be123c')}
+    ];
+    state.scenarios.push({id:id('scenario'),name:'Payment declined',description:'Release reserved stock and ask for another payment method.',
+      messageFlows:makeSteps(declined),playback:{...success.playback,showProcessingActionInPresentation:true}});
     fitInitialExample();
     pushHistory('load example diagram',{replace:true});
     renderAll();
@@ -2356,7 +2520,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
   }
 
   function beginLayout(items){
-    return selectionLayout.begin(items,state.components,state.messageFlows,selectionMembers());
+    return selectionLayout.begin(items,state.components,documents.allSteps(state),selectionMembers());
   }
 
   function closeLayoutMenu(){
@@ -2596,7 +2760,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
       // Single-package handles resize just the container. A shared frame
       // includes its contents, as in the multi-selection layout commands.
       const members=target.closest('.selectionFrame')?selectionMembers():new Set([target.dataset.id]);
-      const layout=selectionLayout.begin(items,state.components,state.messageFlows,members);
+      const layout=selectionLayout.begin(items,state.components,documents.allSteps(state),members);
       drag={type:'resize',handle,pointerId:e.pointerId,startWorld:world,layoutItems:items,layout,members};
       floatingToolbar.hide();
       e.preventDefault();
@@ -2716,7 +2880,10 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
       return;
     }
     if(drag.type === 'pan'){
-      if(state.ui.presentationMode && Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)>1) presentationAutoFit = false;
+      if(state.ui.presentationMode && presentationAutoFit && Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)>1){
+        presentationAutoFit=false;
+        renderPresentationControls();
+      }
       state.settings.panX = drag.panX + (e.clientX - drag.startX);
       state.settings.panY = drag.panY + (e.clientY - drag.startY);
       renderCanvas();
@@ -3015,6 +3182,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
         if(!movement.changed())return;
         pushHistory(componentAction('move'));
         renderToolbarState();
+        renderDurations();
         if(selectedComponent()?.attachment){renderProperties();associateLabels(els.propertiesPanel);}
       }
     };
@@ -3107,7 +3275,22 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
   }
 
   function onKeyDown(e){
-    if(exportDialog?.isOpen() || shortcuts.isOpen() || storageDialog?.isOpen()) return;
+    if(scenarioControls?.isOpen() || exportDialog?.isOpen() || shortcuts.isOpen() || storageDialog?.isOpen()) return;
+    const menu=document.querySelector('.presentationMenu[open]');
+    if(menu && e.key==='Escape'){
+      e.preventDefault();
+      menu.open=false;
+      menu.querySelector('summary').focus({preventScroll:true});
+      return;
+    }
+    // Let native form controls handle Space and arrows without moving a message.
+    if(menu?.contains(e.target))return;
+    if(e.target===$('scenarioSelect') && (e.ctrlKey || e.metaKey) && ['z','y'].includes(e.key.toLowerCase())){
+      e.preventDefault();
+      if(e.key.toLowerCase()==='y' || e.shiftKey)redo();
+      else undo();
+      return;
+    }
     if(connectedPicker?.isOpen())return;
     if(state.ui.presentationMode) return onPresentationKeyDown(e);
     if(e.key==='Escape' && painter){
@@ -3264,6 +3447,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
       delete state.settings._previousMode;
     }
     const selectedIndex = currentMessageIndex();
+    document.querySelectorAll('.menuGroup[open]').forEach(menu=>menu.open=false);
     state.ui.presentationMode = next;
     if(state.ui.presentationMode){
       presentationAutoFit = true;
@@ -3277,6 +3461,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     }else{
       if(presentationOwnsFullscreen && document.fullscreenElement) void document.exitFullscreen().catch(()=>{});
       presentationOwnsFullscreen = false;
+      buildFollowCamera=followCamera=overview=null;
       stopAnimation(false);
       if(editorViewport) Object.assign(state.settings, editorViewport);
       editorViewport = null;
@@ -3287,7 +3472,29 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
   }
 
   function setupEvents(){
-    reducedMotion.addEventListener('change',() => {renderCanvas();renderPlaybackProgress();});
+    focusControls=globalThis.MessageFlowFocusControls.create((mode,changes,defer=false)=>{
+      const before=focusSettings();
+      state.settings.presentationFocus=focusModel.update(state.settings,mode,changes);
+      const settings=focusSettings();
+      state.settings.showInactiveConnectionsInPresentation=settings.inactive;
+      const cameraChanged=before.follow!==settings.follow || settings.follow &&
+        ['maxZoom','framing','movement'].some(key=>before[key]!==settings[key]);
+      focusControls.render(state.settings,reducedMotion.matches);
+      if(state.ui.presentationMode){
+        if(cameraChanged && (!presentationAutoFit || !buildFollowCamera)){
+          fitToScreen();
+        }else{
+          if(cameraChanged){
+            followCamera=settings.follow?buildFollowCamera(settings):null;
+            if(!settings.follow)Object.assign(state.settings,overview);
+          }
+          if(!defer)renderToolbarState();
+          renderCanvas();
+        }
+      }
+      saveLocal(true,false,defer);
+    });
+    reducedMotion.addEventListener('change',() => {renderToolbarState();renderCanvas();renderPlaybackProgress();});
     globalThis.MessageFlowIcons.hydrate();
     library = globalThis.MessageFlowLibrary.create({panel:$('elementLibrary'),button:$('addComponentBtn'),icon,choose:beginPlacement,
       cancel:()=>{if(placement){placement=null;renderAll();}},
@@ -3334,16 +3541,15 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     }
     $('focusFlowBtn').addEventListener('click', () => { state.settings.focusSelectedFlow = !state.settings.focusSelectedFlow; saveLocal(true); renderAll(); });
     $('startBtn').addEventListener('click', pauseResume);
-    $('loopAnimation').addEventListener('change', e => { state.settings.loopAnimation = e.target.checked; playback.configure(); saveLocal(true); });
     $('stopBtn').addEventListener('click', () => stopAnimation());
     $('prevMessageBtn').addEventListener('click', () => moveMessage(-1));
     $('nextMessageBtn').addEventListener('click', () => moveMessage(1));
     $('presentationTimeline').addEventListener('click', e => {
+      const play=e.target.closest('[data-play-group]');
+      if(play)return playFromHere(Number(play.dataset.playGroup));
       const button = e.target.closest('[data-presentation-group]');
       if(button) jumpToMessage(Number(button.dataset.presentationGroup));
     });
-    $('nextBtn').addEventListener('click', () => inspectPhase(1));
-    $('prevBtn').addEventListener('click', () => inspectPhase(-1));
     $('presentationBtn').addEventListener('click', () => togglePresentation());
     $('presentationDetailsBtn').addEventListener('click',togglePresentationPanel);
     $('presentationFullscreenBtn').addEventListener('click',()=>void togglePresentationFullscreen());
@@ -3373,14 +3579,10 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     });
     const nameMessageButton=document.createElement('button');nameMessageButton.id='nameMessageAction';nameMessageButton.className='nameMessageAction';nameMessageButton.type='button';nameMessageButton.textContent='Name message';nameMessageButton.hidden=true;
     document.body.append(nameMessageButton);nameMessageButton.addEventListener('click',()=>{const flowId=nameMessageFlowId;nameMessageFlowId=null;nameMessageButton.hidden=true;renameFlow(flowId);});
-    $('inactiveConnectionsBtn').addEventListener('click', () => {
-      state.settings.showInactiveConnectionsInPresentation = !state.settings.showInactiveConnectionsInPresentation;
-      saveLocal(true);
-      renderAll();
-    });
-    for(const field of ['showTokenMessageInPresentation','showProcessingActionInPresentation']){
+    for(const field of ['showTokenMessageInPresentation','showProcessingActionInPresentation','showScenarioNameInPresentation']){
       $(field).addEventListener('change', event => {
-        state.settings[field] = event.target.checked;
+        const owner=field==='showProcessingActionInPresentation'?playbackPreferences():state.settings;
+        owner[field]=event.target.checked;
         if(field === 'showProcessingActionInPresentation') playback.configure();
         saveLocal(true);
         renderAll();
@@ -3393,9 +3595,8 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     $('importBtn').addEventListener('click', () => els.importInput.click());
     exportDialog=globalThis.MessageFlowExportDialog.create();
     storageDialog=globalThis.MessageFlowStorageDialog.create({repository:autosave,downloadBlob,exportJson,
-      getDocument:history.document,isSaving:()=>saving});
+      getDocument:committedDocument,isSaving:()=>saving});
     $('exportVisualBtn').addEventListener('click',openExport);
-    $('exportPresentationBtn').addEventListener('click',openExport);
     $('recoveryBtn').addEventListener('click', () => downloadBlob(autosave.recoveryText() || '', 'message-flow-recovery.json', 'application/json'));
     $('retrySaveBtn').addEventListener('click', () => saveLocal(true, true));
     $('exportChangesBtn').addEventListener('click', exportJson);
@@ -3405,7 +3606,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     });
     window.addEventListener('pageshow', checkSavedDiagram);
     window.addEventListener('focus', checkSavedDiagram);
-    $('validateBtn').addEventListener('click', () => validateFlow(true));
+    $('validateBtn').addEventListener('click',()=>state.scenarios.length>1?scenarioControls.checkAll():validateFlow(true));
     $('selectionTools').addEventListener('toggle',()=>{
       if($('selectionTools').open)renderLayoutMenu();
       else $('layoutMenu').replaceChildren();
@@ -3421,19 +3622,25 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     });
     els.importInput.addEventListener('change', () => { const file = els.importInput.files?.[0]; if(file) importJson(file); els.importInput.value = ''; });
     if(els.connectionStyleSelect) els.connectionStyleSelect.addEventListener('change', () => applyConnectionStyle(els.connectionStyleSelect.value));
-    els.modeSelect?.addEventListener('change', (e) => {
-      const input = e.target.closest?.('input[name="animationMode"]');
-      if(!input) return;
-      state.settings.animationMode = input.value === 'auto' ? 'auto' : 'step';
+    els.playbackMode.addEventListener('click',()=>{
+      state.settings.animationMode=state.settings.animationMode==='auto'?'step':'auto';
       playback.configure();
-      saveLocal(true);
       renderAll();
+      saveLocal(true);
+    });
+    els.loopAnimation.addEventListener('click',()=>{
+      if(!state.ui.presentationMode || state.settings.animationMode!=='auto')return;
+      state.settings.loopAnimation=!loopEnabled();
+      playback.configure();
+      renderToolbarState();
+      saveLocal(true);
     });
     els.sidePanelResizeHandle?.addEventListener('pointerdown', startFlowPanelResize);
+    els.speedSelect.replaceChildren(...documents.playbackRates.map(rate=>new Option(rate+'×',rate)));
     els.speedSelect.addEventListener('input', () => {
-      state.settings.animationSpeed = Number(els.speedSelect.value);
+      playbackPreferences().playbackRate = Number(els.speedSelect.value);
       playback.configure();
-      if(els.speedDisplay) els.speedDisplay.textContent = speedDisplayLabel(state.settings.animationSpeed);
+      renderDurations();
       saveLocal(true,false,true);
     });
     els.speedSelect.addEventListener('change',()=>void saves.flush());
@@ -3462,12 +3669,28 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     document.addEventListener('click', (e) => {
       if(!els.contextMenu.contains(e.target)) closeContextMenu();
       document.querySelectorAll('.menuGroup[open]').forEach(menu => {
-        if(!menu.contains(e.target) || (menu.id !== 'playbackOptions' && e.target.closest('.menuPanel button,.menuPanel a'))) menu.removeAttribute('open');
+        if(!menu.contains(e.target) || e.target.closest('.menuPanel button,.menuPanel a')) menu.removeAttribute('open');
       });
     });
     document.querySelectorAll('.menuGroup').forEach(menu => {
+      if(menu.matches('.presentationMenu')){
+        const trigger=menu.querySelector('summary');
+        trigger.addEventListener('keydown',event=>{
+          if(event.key!=='ArrowDown')return;
+          event.preventDefault();
+          event.stopPropagation();
+          menu.open=true;
+          const first=menu.querySelector('[role=radiogroup] input:checked') ||
+            menu.querySelector('label:not([hidden]) input');
+          first?.focus();
+        });
+        menu.addEventListener('focusout',event=>{
+          if(event.relatedTarget && !menu.contains(event.relatedTarget))menu.open=false;
+        });
+      }
       menu.addEventListener('toggle', () => {
         if(menu.open){
+          if(menu.matches('.presentationMenu'))menu.querySelector('.menuPanel').scrollTop=0;
           document.querySelectorAll('.menuGroup[open]').forEach(other => { if(other !== menu) other.removeAttribute('open'); });
         }
       });
@@ -3513,6 +3736,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     document.addEventListener('focusin',e=>{
       if(painter && !els.svg.contains(e.target) && !e.target.closest('[data-tool="paint"]'))setPainter(null);
     });
+    scenarioControls=globalThis.MessageFlowScenarioControls.create({getState:()=>state,change:changeScenario});
     flowPanel=globalThis.MessageFlowPanel.create({
       pane:$('flowPane'),escape:escapeHtml,insert:insertStep,
       refresh:()=>{renderFlowPanel();renderPlaybackProgress();}
@@ -3573,6 +3797,10 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
   }
 
   function onFlowListClick(e){
+    if(e.target.closest('[data-action="copy-group"]')){
+      const key=e.target.closest('.parallelGroup').dataset.groupId;
+      return scenarioControls.copy(execution().raw[execution().groupById.get(key)]);
+    }
     const item = e.target.closest('.flowItem');
     if(!item) return;
     const flowId = item.dataset.flowId;
@@ -3580,7 +3808,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
     const action = e.target.closest('[data-action]')?.dataset.action;
     if(painter && action==='select-flow')return pasteFormat([],findFlow(flowId));
     if(action === 'reset-label') return resetLabel(flowId);
-    if(action === 'start-here') return startAnimation(execution().groupById.get(flowId));
+    if(action === 'start-here') return playFromHere(execution().groupById.get(flowId));
     if(action === 'drag-flow'){
       e.preventDefault();
       e.stopPropagation();
@@ -3609,6 +3837,7 @@ globalThis.bootstrapMessageFlow = async function bootstrapMessageFlow(){
       return toggleConnectorVisibility(flow);
     }
 
+    if(action==='copy-step')return scenarioControls.copy([findFlow(flowId)]);
     if(action==='duplicate-flow')return duplicateStep(flowId);
     if(action === 'edit-flow') return openFlowEditor(flowId);
     selectFlow(flowId); renderToolbarState(); renderCanvas(); renderProperties(); associateLabels(els.propertiesPanel); updateStatus();

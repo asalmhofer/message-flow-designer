@@ -24,7 +24,7 @@
 
   function pack(document,images){
     const data=root.MessageFlowDocuments.forStorage(document);
-    const refs=data.messageFlows.map(flow=>{
+    const refs=root.MessageFlowDocuments.allSteps(data).map(flow=>{
       const url=flow.processingImageDataUrl;
       delete flow.processingImageDataUrl;
       if(!url)return null;
@@ -36,9 +36,10 @@
 
   function unpack(record,assets){
     const data=JSON.parse(record.json);
-    if(!Array.isArray(record.refs) || data.messageFlows.length!==record.refs.length)
+    const steps=root.MessageFlowDocuments.allSteps(data);
+    if(!Array.isArray(record.refs) || steps.length!==record.refs.length)
       throw new Error('The saved image list is incomplete.');
-    data.messageFlows.forEach((flow,i)=>{
+    steps.forEach((flow,i)=>{
       const ref=record.refs[i];
       if(ref!==null && !assets.get(ref))throw new Error('A saved processing image is missing.');
       flow.processingImageDataUrl=ref===null?'':assets.get(ref);

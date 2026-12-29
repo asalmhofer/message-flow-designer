@@ -2,7 +2,7 @@ import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {diagram} from '../fixtures/diagram.js';
 import {exportFile} from './exportHelpers.js';
-import {saved} from './autosaveHelpers.js';
+import {saved,savedSteps} from './autosaveHelpers.js';
 async function seed(page,flow=false,component={}){
   const data=diagram();data.components[0].shape='roundedRectangle';data.settings={...data.settings,zoom:1,panX:0,panY:0};
   Object.assign(data.components[0],component);
@@ -97,24 +97,25 @@ test('hidden steps stay hidden on selection, reload and export but still play',a
   await card.locator('.flowRoute').click();await expect(page.locator('#path-request')).toHaveCount(0);await expect(page.locator('.flowLabelGroup[data-id=request]')).toHaveCount(0);await expect(page.locator('.flowEndpointHandle')).toHaveCount(0);
   await page.getByRole('button',{name:'Show connection for step 1',exact:true}).click();await expect(page.locator('#path-request')).toHaveCount(1);
   await page.getByRole('button',{name:'Hide connection for step 1',exact:true}).click();await expect(page.locator('#path-request')).toHaveCount(0);
-  await page.reload();await expect(page.locator('#path-request')).toHaveCount(0);
+  expect((await savedSteps(page))[0].hiddenInDrawingMode).toBe(true);
+  await page.reload();await expect(card).toBeVisible();await expect(page.locator('#path-request')).toHaveCount(0);
   const download=await exportFile(page,'SVG');const file=info.outputPath('hidden.svg');await download.saveAs(file);expect(await readFile(file,'utf8')).not.toContain('id="path-request"');
   await card.locator('.flowRoute').click();await page.getByRole('button',{name:'Start presentation mode',exact:true}).click();await expect(page.locator('#path-request')).toHaveCount(1);
   expect((await saved(page)).messageFlows).toHaveLength(2);
 });
 
 test('drag keeps the full card visible and moves neighbours before committing; Escape and outside drops cancel',async({page})=>{
-  await page.goto('/');await page.locator('#emptyExampleBtn').click();const before=(await saved(page)).messageFlows;
+  await page.goto('/');await page.locator('#emptyExampleBtn').click();const before=await savedSteps(page);
   const list=page.locator('#flowList'),rows=list.locator('.flowItem');
   const firstId=await rows.first().getAttribute('data-flow-id');
   const source=await rows.first().locator('.flowDragHandle').boundingBox(),target=await rows.nth(2).boundingBox();
   await page.mouse.move(source.x+source.width/2,source.y+source.height/2);await page.mouse.down();await page.mouse.move(target.x+45,target.y+target.height-5,{steps:14});
   await expect(page.locator('.flowFloatingCard')).toBeVisible();await expect(page.locator('.flowFloatingCard .flowName')).toHaveText(before[0].messageText);await expect(page.locator('.flowDropSlot')).toHaveCount(1);
-  await expect(rows.nth(2)).toHaveAttribute('data-flow-id',firstId);expect((await saved(page)).messageFlows).toEqual(before);
-  await page.keyboard.press('Escape');await page.mouse.up();await expect(page.locator('.flowFloatingCard')).toHaveCount(0);expect((await saved(page)).messageFlows).toEqual(before);await expect(rows.first()).toHaveAttribute('data-flow-id',firstId);
+  await expect(rows.nth(2)).toHaveAttribute('data-flow-id',firstId);expect(await savedSteps(page)).toEqual(before);
+  await page.keyboard.press('Escape');await page.mouse.up();await expect(page.locator('.flowFloatingCard')).toHaveCount(0);expect(await savedSteps(page)).toEqual(before);await expect(rows.first()).toHaveAttribute('data-flow-id',firstId);
   await rows.first().locator('.flowDragHandle').dragTo(rows.nth(2),{targetPosition:{x:100,y:70}});await expect(rows.nth(2)).toHaveAttribute('data-flow-id',firstId);
-  await page.getByRole('button',{name:'Undo',exact:true}).click();expect((await saved(page)).messageFlows).toEqual(before);
-  const handle=await rows.first().locator('.flowDragHandle').boundingBox();await page.mouse.move(handle.x+10,handle.y+10);await page.mouse.down();await page.mouse.move(400,300,{steps:12});await page.mouse.up();expect((await saved(page)).messageFlows).toEqual(before);
+  await page.getByRole('button',{name:'Undo',exact:true}).click();expect(await savedSteps(page)).toEqual(before);
+  const handle=await rows.first().locator('.flowDragHandle').boundingBox();await page.mouse.move(handle.x+10,handle.y+10);await page.mouse.down();await page.mouse.move(400,300,{steps:12});await page.mouse.up();expect(await savedSteps(page)).toEqual(before);
 });
 
 test('drag auto-scrolls and cancelling preserves simultaneous timing',async({page})=>{

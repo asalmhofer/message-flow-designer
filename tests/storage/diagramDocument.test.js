@@ -20,6 +20,24 @@ test('current diagram JSON round-trips without losing features or mutating input
   assert.equal(normalized.messageFlows[0].processingImageDataUrl, input.messageFlows[0].processingImageDataUrl);
   assert.deepEqual(normalized.messageFlows[0].controlPoint, input.messageFlows[0].controlPoint);
 });
+test('optional timing survives both imports and malformed timing is rejected before use',()=>{
+  const data=diagram(),timing={travelMs:320,arrivalMs:0,processingMs:1500,delayMs:5,checkpoint:true};
+  data.settings.timingDefaults={delayMs:10};
+  data.messageFlows[0].animationTiming=timing;
+  assert.deepEqual(normalizeDiagram(data).messageFlows[0].animationTiming,timing);
+  assert.deepEqual(importProjectFromText(JSON.stringify(data)).flowSteps[0].animationTiming,timing);
+  for(const bad of [{travelMs:0},{arrivalMs:-1},{processingMs:1.2},{delayMs:600001},{travelMs:'5'},{checkpoint:1}]){
+    data.messageFlows[0].animationTiming=bad;
+    assert.throws(()=>normalizeDiagram(data),/timing|checkpoint/);
+  }
+  delete data.messageFlows[0].animationTiming;
+  data.settings.timingDefaults={checkpoint:true};
+  assert.throws(()=>normalizeDiagram(data),/timing/);
+  delete data.settings.timingDefaults;
+  const scenarios=[{id:'one',name:'First',messageFlows:data.messageFlows},
+    {id:'two',name:'Second',messageFlows:[],playback:{timingDefaults:{delayMs:-1}}}];
+  assert.throws(()=>normalizeDiagram({components:data.components,scenarios,activeScenarioId:'one'}),/Second.*timing/);
+});
 test('legacy flows without a connection style keep their curved routing', () => {
   const input = diagram();
   delete input.messageFlows[0].connectionStyle;

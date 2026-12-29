@@ -99,12 +99,110 @@ test('full screen can be entered and left independently and closes when presenta
   await page.getByRole('button',{name:'Close presentation mode',exact:true}).click();await expect.poll(()=>page.evaluate(()=>!!document.fullscreenElement)).toBe(false);
 });
 
-for(const width of [1280,980,600])test(`presentation controls and diagram fit at ${width}px with the panel open and closed`,async({page},info)=>{
+test('Flow overview can play immediately from a row without editing the flow',async({page})=>{
+  const data=diagram();
+  data.messageFlows.push({...data.messageFlows[1],id:'finish',sequenceNumber:3,timing:'afterPrevious',messageText:'Finish'});
+  await seed(page,data);
+  await enter(page);
+  await togglePanel(page);
+  await page.click('#presentationFlowTab');
+  await page.click('#timelineToggle');
+  await page.fill('#rangeOut','0.5');
+  await page.locator('#rangeOut').press('Enter');
+  await expect(page.locator('#rangeReset')).toBeEnabled();
+  await page.clock.install({time:new Date(2026,1,1)});
+  await page.clock.pauseAt(new Date(2026,1,1,0,0,5));
+  const play=page.getByRole('button',{name:/Play from here/});
+  await expect(play).toHaveCount(2);
+  await play.last().click();
+  await expect(page.locator('#rangeReset')).toBeDisabled();
+  await expect(page.locator('#presentationMessage')).toHaveText('Finish');
+  await expect(page.locator('.messageToken')).toHaveCount(1);
+  await play.first().press('Enter');
+  await expect(page.locator('.messageToken')).toHaveCount(2);
+  await expect(page.locator('#playbackCounter')).toHaveText('Messages 1–2 of 3');
+});
+
+test('playback controls stay inside the visible editor on a phone-sized screen',async({page})=>{
+  await page.setViewportSize({width:320,height:690});
+  await seed(page);
+  const bar=page.locator('#animationBar');
+  await expect(bar).toBeInViewport({ratio:1});
+  await page.click('#playbackMode');
+  await expect(page.locator('#playbackMode')).toHaveText('Auto');
+  await page.click('#timelineToggle');
+  await expect(page.locator('#liveTimeline')).toBeVisible();
+  await expect(bar).toBeInViewport({ratio:1});
+});
+
+test('mode and Loop buttons stay reachable with an expanded timeline in short windows',async({page})=>{
+  await page.setViewportSize({width:600,height:520});
+  await page.goto('/');
+  await page.click('#emptyExampleBtn');
+  await page.click('#timelineToggle');
+  const mode=page.locator('#playbackMode'),loop=page.locator('#loopAnimation');
+  for(const present of [false,true]){
+    if(present){
+      await page.setViewportSize({width:320,height:650});
+      await enter(page);
+      await togglePanel(page);
+    }
+    await mode.click();
+    await expect(mode).toHaveText('Manual');
+    if(present)await expect(loop).toBeDisabled();
+    else await expect(loop).toBeHidden();
+    await mode.click();
+    await expect(mode).toHaveText('Auto');
+    if(present)await loop.click();
+    await expect(page.locator('#liveTimeline')).toBeVisible();
+    await expect(page.locator('#liveTimeline #rangeLoop')).toHaveCount(0);
+  }
+});
+
+test('presentation menus support keyboard navigation and Escape returns focus before exiting',async({page})=>{
+  await seed(page);
+  await enter(page);
+  const focus=page.locator('#openFocus'),display=page.locator('#displayOptions summary');
+  await focus.press('ArrowDown');
+  await expect(page.getByRole('radio',{name:'Overview'})).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(focus).toHaveAccessibleName(/Spotlight/);
+  await page.keyboard.press('Escape');
+  await expect(focus).toBeFocused();
+  await expect(page.locator('#focusPanel')).toBeHidden();
+  await display.press('ArrowDown');
+  await expect(page.locator('#showTokenMessageInPresentation')).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(page.locator('#showTokenMessageInPresentation')).not.toBeChecked();
+  await expect(page.locator('#playbackPhase')).toHaveText('Ready');
+  await page.keyboard.press('Escape');
+  await expect(display).toBeFocused();
+  await expect(page.locator('#displayPanel')).toBeHidden();
+  const mode=page.locator('#playbackMode');
+  await mode.press('Space');
+  await expect(mode).toHaveText('Auto');
+  await expect(page.locator('#playbackPhase')).toHaveText('Ready');
+  await expect(mode).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(focus).toBeHidden();
+  await expect(mode).toHaveText('Auto');
+});
+
+for(const width of [1280,980,600,425,320])test(`presentation controls and diagram fit at ${width}px with the panel open and closed`,async({page},info)=>{
   await page.setViewportSize({width,height:720});await seed(page);await enter(page);
   for(const open of [false,true]){
     if(open)await togglePanel(page);
-    for(const id of ['presentationBtn','presentationDetailsBtn','presentationFullscreenBtn','presentationFitBtn','presentationZoomInBtn','presentationZoomOutBtn','prevMessageBtn','startBtn','nextMessageBtn']){
+    for(const id of ['presentationBtn','presentationDetailsBtn','presentationFullscreenBtn','presentationFitBtn','presentationZoomInBtn','presentationZoomOutBtn','prevMessageBtn','startBtn','nextMessageBtn','openFocus','displayOptions summary','speedSelect','playbackMode','loopAnimation','timelineToggle']){
       expect(await page.locator('#'+id).evaluate(el=>{const b=el.getBoundingClientRect();return b.x>=0&&b.y>=0&&b.right<=innerWidth&&b.bottom<=innerHeight&&el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));})).toBe(true);
+    }
+    for(const [trigger,panel] of [['#openFocus','#focusPanel'],['#displayOptions summary','#displayPanel']]){
+      await page.click(trigger);
+      const bounds=await page.locator(panel).boundingBox();
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.y).toBeGreaterThanOrEqual(0);
+      expect(bounds.x+bounds.width).toBeLessThanOrEqual(width);
+      expect(bounds.y+bounds.height).toBeLessThanOrEqual(720);
+      await page.keyboard.press('Escape');
     }
     await expectFits(page);await page.screenshot({path:info.outputPath(open?'details.png':'diagram.png')});
   }

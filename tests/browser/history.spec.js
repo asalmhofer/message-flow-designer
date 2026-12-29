@@ -88,17 +88,17 @@ test('typing, a no-op and rapid speed changes avoid repeated document serializat
   await expect(page.locator('#redoBtn')).toHaveAttribute('title',/^Redo rename component /);
   expect(await counts()).toEqual({serialized:0,written:0});
   await page.locator('#speedSelect').evaluate(input=>{
-    for(let i=10;i<=90;i++){
-      input.value=i;
+    for(let i=0;i<81;i++){
+      input.selectedIndex=i%input.options.length;
       input.dispatchEvent(new Event('input',{bubbles:true}));
     }
     input.dispatchEvent(new Event('change',{bubbles:true}));
   });
-  expect((await saved(page)).settings.animationSpeed).toBe(90);
+  expect((await saved(page)).settings.playbackRate).toBe(4);
   expect(await counts()).toEqual({serialized:1,written:1});
   await page.locator('#redoBtn').click();
   const redone=await saved(page);
-  expect(redone.settings.animationSpeed).toBe(90);
+  expect(redone.settings.playbackRate).toBe(4);
   expect(redone.components[0].name).toBe('Updated component');
 });
 

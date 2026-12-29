@@ -131,29 +131,25 @@ test('message navigation cancels stale timers and paused jumps stay ready', asyn
   await expect(page.locator('#presentationPhase')).toHaveText('Ready');
 });
 
-test('manual phase inspection remains separate from next-message navigation', async ({page}) => {
+test('Manual playback bar returns to the previous group and replays it with Next',async({page})=>{
   await page.clock.install();
   await seed(page);
-  await page.getByRole('button',{name:'Start presentation mode',exact:true}).click();
-  await page.getByLabel('Playback settings',{exact:true}).click();
-  await page.getByRole('radio',{name:'Manual',exact:true}).check();
-  await page.getByRole('checkbox',{name:'Show processing phase',exact:true}).check();
-  await page.getByRole('button',{name:'Start animation',exact:true}).click();
-  await page.clock.runFor(2000);
-  await page.getByLabel('Playback settings',{exact:true}).click();
-  await page.getByRole('button',{name:'Next phase',exact:true}).click();
-  await expect(page.locator('#presentationPhase')).toHaveText('Processing');
-  await expect(page.locator('#presentationCounter')).toHaveText('Messages 1–2 of 3');
-  await page.getByLabel('Playback settings',{exact:true}).click();
-  await page.getByRole('button',{name:'Next message',exact:true}).click();
-  await expect(page.locator('#presentationCounter')).toHaveText('Message 3 of 3');
-  await expect(page.locator('#presentationPhase')).toHaveText('Sending');
-  await page.getByLabel('Playback settings',{exact:true}).click();
-  await page.getByRole('button',{name:'Previous phase',exact:true}).click();
-  await expect(page.locator('#presentationCounter')).toHaveText('Messages 1–2 of 3');
-  await expect(page.locator('#presentationPhase')).toHaveText('Processing');
-  await page.clock.runFor(3000);
-  await expect(page.locator('#presentationPhase')).toHaveText('Processing');
+  await page.click('#playbackMode');
+  const next=page.getByRole('button',{name:'Next message',exact:true});
+  const previous=page.getByRole('button',{name:'Previous message',exact:true});
+  await next.click();
+  await page.clock.runFor(4000);
+  await expect(page.locator('#playbackPhase')).toHaveText('Waiting for Next');
+  await next.click();
+  await expect(page.locator('#playbackCounter')).toHaveText('Message 3 of 3');
+  await previous.click();
+  await expect(page.locator('#playbackCounter')).toHaveText('Messages 1–2 of 3');
+  await expect(page.locator('#playbackPhase')).toHaveText('Ready');
+  await expect(previous).toBeDisabled();
+  await next.click();
+  await expect(page.locator('.messageToken')).toHaveCount(2);
+  await page.clock.runFor(4000);
+  await expect(page.locator('#playbackPhase')).toHaveText('Waiting for Next');
 });
 
 for(const width of [1280,980]) test(`presentation and playback controls fit at ${width}px`, async ({page},testInfo) => {
@@ -167,11 +163,8 @@ for(const width of [1280,980]) test(`presentation and playback controls fit at $
     })).toBe(true);
   }
   await page.getByRole('button',{name:'Start presentation mode',exact:true}).click();
-  await page.getByLabel('Playback settings',{exact:true}).click();
-  const popup = await page.locator('.playbackPanel').boundingBox();
-  expect(popup.y).toBeGreaterThan(0);
-  expect(popup.x+popup.width).toBeLessThanOrEqual(width);
-  await page.getByLabel('Playback settings',{exact:true}).click();
+  await expect(page.locator('#playbackMode')).toHaveText('Auto');
+  await expect(page.locator('#loopAnimation')).toBeVisible();
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('#presentationCounter')).toHaveText('Message 2 of 7');
   await page.screenshot({path:testInfo.outputPath('presentation.png')});

@@ -14,6 +14,7 @@ export function migrateProject(projectData){
 
 function migrateLegacyV1(data){
   data = globalThis.MessageFlowDocuments.normalizeDiagram(data);
+  if(data.scenarios)throw new Error('The modular v2 model cannot represent scenario diagrams.');
   data.messageFlows = globalThis.MessageFlowDocuments.orderedSteps(data.messageFlows);
   const components = (data.components || []).map(createComponent);
   const connectors = (data.messageFlows || data.connectors || []).map(flow => createConnector({
@@ -36,6 +37,7 @@ function migrateLegacyV1(data){
     notes: flow.notes,
     processingImageDataUrl: flow.processingImageDataUrl,
     timing: flow.timing,
+    animationTiming: flow.animationTiming,
   }));
   return createInitialAppState({ schemaVersion: DEFAULT_SCHEMA_VERSION, components, connectors, flowSteps,
     viewport: { zoom:data.settings.zoom, panX:data.settings.panX, panY:data.settings.panY },

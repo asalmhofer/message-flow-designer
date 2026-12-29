@@ -5,14 +5,12 @@ const phase=page=>page.locator('#playbackPhase');
 const counter=page=>page.locator('#playbackCounter');
 const next=page=>page.getByRole('button',{name:'Next message',exact:true});
 const processing=page=>page.getByRole('checkbox',{name:'Show processing phase',exact:true});
-async function options(page,open=true){
-  if((await page.locator('#playbackOptions').getAttribute('open')!==null)!==open) await page.getByLabel('Playback settings',{exact:true}).click();
-}
-async function seed(page,{mode='step',showProcessing=false,presentation=true,single=false}={}){
+async function seed(page,{mode='step',showProcessing=false,presentation=true,single=false,loop=false,skipProcessing=false}={}){
   const data=diagram();
   if(single) data.messageFlows=data.messageFlows.slice(0,1);
   else data.messageFlows.push({...data.messageFlows[1],id:'finish',sequenceNumber:3,timing:'afterPrevious',messageText:'Confirm order'});
-  Object.assign(data.settings,{animationMode:mode,animationSpeed:100,loopAnimation:false,showProcessingActionInPresentation:showProcessing});
+  Object.assign(data.settings,{animationMode:mode,animationSpeed:100,loopAnimation:loop,showProcessingActionInPresentation:showProcessing});
+  if(skipProcessing)data.settings.timingDefaults={processingMs:0};
   await page.goto('/');
   await page.locator('#importInput').setInputFiles({name:'Processing.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
   await expect(page.locator('.flowItem')).toHaveCount(data.messageFlows.length);
@@ -23,7 +21,8 @@ async function seed(page,{mode='step',showProcessing=false,presentation=true,sin
   await page.clock.pauseAt(new Date(2026,1,1,0,0,5));
 }
 async function toggleProcessing(page,checked){
-  await options(page);await processing(page).setChecked(checked);await options(page,false);
+  const display=page.locator('#displayOptions summary');
+  await display.click();await processing(page).setChecked(checked);await display.click();
 }
 async function noProcessing(page){
   await expect(phase(page)).not.toContainText('Processing');
@@ -53,13 +52,15 @@ test('Auto retains the Received cue but skips the processing delay and never ren
   await page.clock.runFor(600);await expect(phase(page)).toHaveText('Received');await noProcessing(page);
   await page.clock.runFor(550);await expect(counter(page)).toHaveText('Messages 1–2 of 3');
   await expect(phase(page)).toHaveText('Received');
-  await page.clock.runFor(100);await expect(counter(page)).toHaveText('Message 3 of 3');await expect(phase(page)).toHaveText('Sending');
+  await page.clock.runFor(200);await expect(counter(page)).toHaveText('Message 3 of 3');await expect(phase(page)).toHaveText('Sending');
   for(let i=0;i<14;i++){await page.clock.runFor(100);await noProcessing(page);}
   await expect(phase(page)).toHaveText('Finished');
 });
 
-test('single-message Manual playback finishes on arrival even with Loop enabled',async({page})=>{
-  await seed(page,{single:true});await options(page);await page.getByRole('checkbox',{name:'Loop',exact:true}).check();await options(page,false);
+test('Manual playback disables a saved Loop preference and finishes on arrival',async({page})=>{
+  await seed(page,{single:true,loop:true});
+  await expect(page.locator('#loopAnimation')).toBeVisible();
+  await expect(page.locator('#loopAnimation')).toBeDisabled();
   await next(page).click();await page.clock.runFor(600);
   await expect(phase(page)).toHaveText('Finished');await noProcessing(page);
   await page.clock.runFor(10000);await expect(phase(page)).toHaveText('Finished');
@@ -106,17 +107,18 @@ for(const time of [300,700]) test(`turning processing off during ${time===300?'t
   await expect(phase(page)).toHaveText('Waiting for Next');await expect(next(page)).toBeEnabled();await noProcessing(page);
 });
 
-test('phase inspection skips Processing forwards and backwards, including the final step',async({page})=>{
-  await seed(page);await options(page);await page.getByRole('button',{name:'Next phase',exact:true}).click();
-  await page.clock.runFor(1500);await expect(phase(page)).toHaveText('Received');await noProcessing(page);
-  await page.getByRole('button',{name:'Next phase',exact:true}).click();await expect(counter(page)).toHaveText('Message 3 of 3');
-  await page.getByRole('button',{name:'Previous phase',exact:true}).click();
-  await expect(counter(page)).toHaveText('Messages 1–2 of 3');await expect(phase(page)).toHaveText('Received');await noProcessing(page);
-  await page.getByRole('button',{name:'Previous phase',exact:true}).click();await expect(phase(page)).toHaveText('Sending');
-  await page.clock.runFor(1500);await expect(phase(page)).toHaveText('Received');
-  await page.getByRole('button',{name:'Next phase',exact:true}).click();await page.clock.runFor(1500);
-  await expect(phase(page)).toHaveText('Received');await noProcessing(page);
-  await page.getByRole('button',{name:'Next phase',exact:true}).click();await expect(phase(page)).toHaveText('Finished');
+test('Manual editor playback skips zero-duration processing when replaying and finishing',async({page})=>{
+  await seed(page,{presentation:false,skipProcessing:true});
+  // Include the first animation frame after the 600 ms transfer on every replay.
+  await next(page).click();await page.clock.runFor(640);
+  await expect(phase(page)).toHaveText('Waiting for Next');await noProcessing(page);
+  await next(page).click();await expect(counter(page)).toHaveText('Message 3 of 3');
+  await page.click('#prevMessageBtn');
+  await expect(counter(page)).toHaveText('Messages 1–2 of 3');
+  await next(page).click();await page.clock.runFor(640);
+  await expect(phase(page)).toHaveText('Waiting for Next');await noProcessing(page);
+  await next(page).click();await page.clock.runFor(640);
+  await expect(phase(page)).toHaveText('Finished');await noProcessing(page);
 });
 
 test('enabling processing while waiting applies to the next message without replaying the current one',async({page})=>{
@@ -124,16 +126,19 @@ test('enabling processing while waiting applies to the next message without repl
   await toggleProcessing(page,true);await page.clock.runFor(5000);
   await expect(phase(page)).toHaveText('Waiting for Next');await expect(counter(page)).toHaveText('Messages 1–2 of 3');
   await next(page).click();await page.clock.runFor(600);await expect(phase(page)).toHaveText('Received');
-  await page.clock.runFor(700);await expect(phase(page)).toHaveText('Processing');await expect(next(page)).toBeDisabled();
+  // Allow the first animation frame after the 0.6 s travel and 0.7 s arrival.
+  await page.clock.runFor(720);await expect(phase(page)).toHaveText('Processing');await expect(next(page)).toBeDisabled();
   await page.clock.runFor(1000);await expect(phase(page)).toHaveText('Finished');
 });
 
 test('switching Auto to Manual during Received settles immediately, and Auto can continue from that wait',async({page})=>{
   await seed(page,{mode:'auto'});await page.getByRole('button',{name:'Start animation',exact:true}).click();
-  await page.clock.runFor(700);await options(page);await page.getByRole('radio',{name:'Manual',exact:true}).check();
+  await page.clock.runFor(700);await page.click('#playbackMode');
   await expect(phase(page)).toHaveText('Waiting for Next');await expect(next(page)).toBeEnabled();
   await page.clock.runFor(2000);await expect(counter(page)).toHaveText('Messages 1–2 of 3');
-  await page.getByRole('radio',{name:'Auto',exact:true}).check();await options(page,false);await page.clock.runFor(700);
+  await page.click('#playbackMode');
+  await expect(counter(page)).toHaveText('Message 3 of 3');
+  await page.clock.runFor(300);
   await expect(counter(page)).toHaveText('Message 3 of 3');await expect(phase(page)).toHaveText('Sending');await noProcessing(page);
 });
 

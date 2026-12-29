@@ -45,7 +45,7 @@
       const label='Insert step after step '+flow.sequenceNumber;
       return `<button type="button" class="flowInsert" data-insert-after="${escape(flow.id)}" aria-label="${label}" title="${label}">${icon('plus')}</button>`;
     }
-    function groupHtml({group,visible},row,active,selected){
+    function groupHtml({group,visible},row,active,selected,canCopy){
       const first=group[0],last=group.at(-1);
       const key=first.id,folded=(filtered?filteredCollapsed:collapsed).has(key);
       const range=first.sequenceNumber+'–'+last.sequenceNumber;
@@ -60,15 +60,16 @@
           <button type="button" class="flowGroupToggle" data-action="toggle-group" aria-expanded="${!folded}" aria-label="${toggle}" title="${toggle}">
             <span class="groupRange">${range}</span><span>${count} together</span>${icon(folded?'next':'down')}
           </button>
+          ${canCopy?`<button type="button" class="copyGroup" data-action="copy-group" aria-label="Copy simultaneous steps ${range} to scenario" title="Copy all ${group.length} steps to scenario…">${icon('copy')}</button>`:''}
         </div>
         ${folded?`<div class="foldedSummary${activeGroup?' playing':''}${visible.some(f=>f.id===selected)?' selected':''}" title="${escape(names)}">${escape(names)}</div>`:''}
         ${visible.map((flow,i)=>row(flow)+(i<visible.length-1?slot(flow):'')).join('')}
       </div>`;
     }
-    function render({components,groups,active,selected,expanded,canAdd,item}){
+    function render({components,groups,active,selected,expanded,canAdd,canCopy,item}){
       // Playback, selection and viewport changes leave the card contents intact.
       // Compare individual values because the editor mutates steps in place.
-      const inputs=[groups,search.value,compact,expanded,canAdd,components.length];
+      const inputs=[groups,search.value,compact,expanded,canAdd,canCopy,components.length];
       for(const c of components)inputs.push(c.id,c.name);
       for(const group of groups)for(const flow of group){
         inputs.push(flow.sourceComponentId,flow.targetComponentId,flow.messageText,flow.hiddenInDrawingMode,flow.actionText);
@@ -109,7 +110,7 @@
           '<div class="flowEmpty"><strong>Build your flow</strong>Connect components on the canvas or use Add step to choose the source and destination.</div>';
       }else{
         list.innerHTML=results.map(({group,visible},i)=>{
-          const html=group.length>1?groupHtml({group,visible},row,active,selected):row(visible[0]);
+          const html=group.length>1?groupHtml({group,visible},row,active,selected,canCopy):row(visible[0]);
           return html+(i<results.length-1?slot(group.at(-1)):'');
         }).join('');
       }

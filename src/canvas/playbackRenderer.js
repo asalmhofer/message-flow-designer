@@ -22,7 +22,7 @@
         });
         label.append(rect('',{x:-width/2,y:0,width,height,rx:6,fill:'#fff',stroke:'#e5c68e','stroke-width':1}),text);
         group.append(label);
-        Object.assign(item,{label,width:width*scale,height:height*scale});
+        Object.assign(item,{label,baseWidth:width,baseHeight:height,width:width*scale,height:height*scale});
       }
       return item;
     }
@@ -31,6 +31,7 @@
       const traveling=animation.running && animation.phase==='transfer';
       const arrival=!traveling && animation.pulse<1;
       const tokens=[],traces=[],pulses=[],bars=[];
+      const processingIds=animation.processingFlows && new Set(animation.processingFlows.map(flow=>flow.id));
       const fragment=document.createDocumentFragment();
       if(!reduced && (traveling || arrival)){
         const ids=new Set(flows.map(flow=>arrival?flow.targetComponentId:flow.sourceComponentId));
@@ -41,12 +42,12 @@
         }
       }
       if(processing && !animation.manualWaiting){
-        for(const id of new Set(flows.map(flow=>flow.targetComponentId))){
+        for(const id of new Set((animation.processingFlows || flows).map(flow=>flow.targetComponentId))){
           const c=byId.get(id),width=Math.min(48,c.width-12);
           const box={x:c.x+(c.width-width)/2,y:c.y+c.height+5,height:3,rx:1.5};
           const node=rect('processingProgress',{...box,fill:'#c98718'});
           fragment.append(rect('processingIndicator',{...box,width,fill:'#f2e5cb'}),node);
-          bars.push({node,width});
+          bars.push({node,width,id});
         }
       }
       if(animation.running && animation.phase!=='completed'){
@@ -65,7 +66,9 @@
         if(processing){
           const items=processingItems(flows,scale);
           const boxes=root.MessageFlowLabels.layoutCallouts(items,components,playbackViewport());
-          for(const item of items)fragment.append(processingBubble(item,boxes.get(item.id)));
+          for(const item of items){
+            if(!processingIds || processingIds.has(item.id))fragment.append(processingBubble(item,boxes.get(item.id)));
+          }
         }
       }
       layer.replaceChildren(fragment);
@@ -83,10 +86,22 @@
       build(options);
     }
 
-    function frame(animation){
+    function frame(animation,scale=scene?.scale){
       if(!scene)return;
-      const {tokens,traces,pulses,bars,arrival,traveling,reduced,scale,showNames}=scene;
-      const {travel:progress,tail,pulse:t,processing}=root.MessageFlowTimeline.visuals(animation,reduced);
+      const {tokens,traces,pulses,bars,arrival,traveling,reduced,showNames}=scene;
+      if(scale!==scene.scale){
+        for(const item of tokens){
+          item.dot.setAttribute('r',6*scale);
+          item.dot.setAttribute('stroke-width',2*scale);
+          item.radius=7*scale;
+          if(item.label){
+            item.width=item.baseWidth*scale;
+            item.height=item.baseHeight*scale;
+          }
+        }
+        scene.scale=scale;
+      }
+      const {travel:progress,tail,pulse:t}=root.MessageFlowTimeline.visuals(animation,reduced);
       if(traces.length){
         for(const trace of traces){
           trace.setAttribute('stroke-dasharray',tail+' '+(1-tail));
@@ -117,8 +132,8 @@
         }
         if(t>=1)pulses.length=0;
       }
-      for(const {node,width} of bars){
-        node.setAttribute('width',width*processing);
+      for(const {node,width,id} of bars){
+        node.setAttribute('width',width*root.MessageFlowTimeline.processingProgress(animation,id,reduced));
       }
     }
 

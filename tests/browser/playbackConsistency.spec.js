@@ -39,17 +39,18 @@ test('pause, scrub and restart in export preview leave live playback paused in p
   await expect(token).toHaveAttribute('cx',before);
 });
 
-for(const [presentation,processing,format] of [[false,true,'GIF'],[true,true,'Video'],[true,false,'GIF']]){
+for(const [presentation,processing,format,playbackRate=1] of [
+  [false,true,'GIF'],[true,true,'Video'],[true,false,'GIF'],[false,true,'GIF',2],[true,false,'Video',.5]
+]){
   const mode=presentation?'presentation':'editor';
-  test(`${mode} and ${format} preview agree on rendered cues and token positions with processing ${processing}`,async({page})=>{
+  test(`${mode} and ${format} preview agree on rendered cues and token positions at ${playbackRate}× with processing ${processing}`,async({page})=>{
     const data=diagram();
     data.components[0].shape='roundedRectangle';
     data.messageFlows.push({...data.messageFlows[1],id:'finish',sequenceNumber:3,timing:'afterPrevious',messageText:'Finish'});
-    Object.assign(data.settings,{animationSpeed:100,loopAnimation:false,showProcessingActionInPresentation:processing});
+    Object.assign(data.settings,{animationSpeed:100,playbackRate,loopAnimation:false,showProcessingActionInPresentation:processing});
     await page.goto('/');
     await page.locator('#importInput').setInputFiles({name:'Timing.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
     await expect(page.locator('.flowItem')).toHaveCount(3);
-    if(presentation)await page.locator('#presentationBtn').click();
     // Capture the same detached renderer used for preview and encoding, then
     // close the dialog before exercising the real live controls.
     await page.evaluate(()=>{
@@ -59,23 +60,18 @@ for(const [presentation,processing,format] of [[false,true,'GIF'],[true,true,'Vi
         return window.detached;
       }};
     });
-    if(presentation){
-      await page.locator('#playbackOptions > summary').click();
-      await page.locator('#exportPresentationBtn').click();
-      await page.getByRole('button',{name:format,exact:true}).click();
-    }else{
-      await openExport(page,format);
-      await page.locator('#exportComposition').selectOption('presentation');
-    }
+    await openExport(page,format);
+    await page.locator('#exportComposition').selectOption('presentation');
     await expect(page.locator('#exportStatus')).toHaveText('Ready to export');
     await page.locator('#exportClose').click();
+    if(presentation)await page.locator('#presentationBtn').click();
     // Align the test clock with the 16 ms frames delivered by Playwright.
     await page.clock.install({time:new Date(2026,1,1)});
     await page.clock.pauseAt(new Date(2026,1,1,0,0,5,120));
     await page.locator('#startBtn').click();
     const points=processing?[48,272,624,1040,1552,2368,2848,3888,4224]:[48,272,624,1040,1472,1856,2432];
     let last=0;
-    for(const time of points){
+    for(const time of points.map(ms=>Math.round(ms/playbackRate/16)*16)){
       await page.clock.runFor(time-last);
       last=time;
       const {actual,expected}=await page.evaluate(ms=>{

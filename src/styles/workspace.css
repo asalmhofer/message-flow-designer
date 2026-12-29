@@ -23,7 +23,7 @@
 .toolbar .menuPanel button,.toolbar .menuPanel a{color:#27354a;background:#fff}
 .toolbar .menuPanel button:hover,.toolbar .menuPanel a:hover{background:#edf3ff;color:#1d4ed8}
 .toolbar .menuPanel .danger{color:#b42332}
-.toolbar :focus-visible,.animationBar>button:focus-visible,.playbackOptions>summary:focus-visible{outline:2px solid #a6c7ff;outline-offset:2px}
+.toolbar :focus-visible,.animationBar>button:focus-visible{outline:2px solid #a6c7ff;outline-offset:2px}
 .canvasWrap,.presentation .canvasWrap{background:#fff}
 .sidePanel,.sideHead,.sideScroll,.flowStepsCard,.propertiesCard,.presentation .sidePanel,.presentation .sideHead{background:var(--workspace);border-color:var(--workspace-border)}
 .sidePanel{box-shadow:inset 1px 0 #fff}
@@ -42,14 +42,11 @@
 .leftTool.active{background:#e2ecff;color:#1d4ed8;border-color:#aac4ef}
 .animationBar,.presentation .animationBar{background:var(--chrome);border-color:#172233;color:#edf3fc;box-shadow:0 4px 16px #17223326}
 .animationBar>button,.animationBar>.iconOnlyAnim,.presentation .animationBar>button{background:transparent;color:#e1eaf7;border-color:transparent}
-.animationBar>button:hover,.presentation .animationBar>button:hover,.playbackOptions>summary:hover{background:var(--chrome-hover)}
+.animationBar>button:hover,.presentation .animationBar>button:hover{background:var(--chrome-hover)}
 .animationBar>.iconOnlyAnim.primaryAnim,.presentation .animationBar>.iconOnlyAnim.primaryAnim{background:#e9b550;color:#302309;border-color:#e9b550}
 .animationBar>.iconOnlyAnim.primaryAnim:hover,.presentation .animationBar>.iconOnlyAnim.primaryAnim:hover{background:#f3c975;border-color:#f3c975}
 .playbackSummary,.presentation .playbackSummary{color:#e2eaf6}
 #playbackPhase{color:#bac8dc}
-.playbackOptions>summary,.presentation .playbackOptions>summary{color:#e2eaf6;background:transparent;border-color:transparent}
-.animationBar .playbackPanel,.presentation .animationBar .playbackPanel{background:#fff;color:#27354a;border-color:#ccd7e5}
-.animationBar .playbackPanel button,.presentation .animationBar .playbackPanel button{color:#27354a;background:#fff;border-color:#d3dce7}
 .phaseChip{background:#fff5df;border-color:#edd2a0;color:#8b5a0b}
 
 /* Playback feedback uses timestamps, so pause freezes both the token and cues. */

@@ -1,7 +1,7 @@
 import {test, expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {diagram} from '../fixtures/diagram.js';
-import {saved} from './autosaveHelpers.js';
+import {saved,savedSteps} from './autosaveHelpers.js';
 
 const key = 'event-flow-designer-state-v1';
 async function seed(page, flows=true){
@@ -135,7 +135,7 @@ test('flow cards select without opening, edit in a popup and show parallel timin
 test('drag and keyboard reorder renumber automatically; deletion preserves valid sequence and undo', async ({page}) => {
   await page.goto('/');
   await page.locator('#emptyExampleBtn').click();
-  const original = (await saved(page)).messageFlows;
+  const original = await savedSteps(page);
   const rows = page.locator('.flowItem');
   await rows.nth(0).locator('.flowDragHandle').dragTo(rows.nth(2), {targetPosition:{x:120,y:58}});
   await expect(rows.nth(2).locator('.flowName')).toHaveText(original[0].messageText);

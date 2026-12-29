@@ -15,10 +15,25 @@ test('export ranges retain simultaneous messages and skip processing and its del
 });
 test('phase lookup depends on timestamps, including exact boundaries and final hold',()=>{
   const timeline=build(flows,{speed:100,processing:false,hold:1});
-  assert.equal(at(timeline,0).phase,'transfer');assert.equal(at(timeline,.55).phase,'arrived');
-  assert.equal(at(timeline,1.2).phase,'transfer');assert.equal(at(timeline,1.2).flows[0].id,'c');
-  assert.deepEqual(at(timeline,1.2).completed,['a','b']);assert.equal(at(timeline,2.5).phase,'completed');
+  assert.equal(at(timeline,0).phase,'transfer');assert.equal(at(timeline,.6).phase,'arrived');
+  assert.equal(at(timeline,1.3).phase,'transfer');assert.equal(at(timeline,1.3).flows[0].id,'c');
+  assert.deepEqual(at(timeline,1.3).completed,['a','b']);assert.equal(at(timeline,2.6).phase,'completed');
   assert.equal(at(timeline,200).progress,1);
+});
+test('scaled media timestamps preserve phase boundaries and exact output holds',()=>{
+  const items=flows.map((f,i)=>({...f,animationTiming:i===0?{checkpoint:true,delayMs:300}:undefined}));
+  const options={defaults:{travelMs:800,arrivalMs:100,processingMs:500},processing:true,hold:.5,checkpointHold:2};
+  for(const playbackRate of [.25,.5,.75,1,1.25,1.5,2,3,4]){
+    const plan=build(items,{...options,playbackRate});
+    assert.ok(Math.abs(plan.duration-(3.1/playbackRate+2.5))<1e-10);
+    assert.equal(plan.phases.find(p=>p.phase==='checkpoint').duration,2);
+    assert.equal(plan.phases.at(-1).duration,.5);
+    for(const phase of plan.phases){
+      assert.equal(at(plan,phase.start).phase,phase.phase);
+      assert.equal(at(plan,(phase.start+phase.end)/2).progress,.5);
+    }
+    assert.equal(plan.timeline.entries[0].transfer.duration,800);
+  }
 });
 test('frame timestamps cover the exact duration without encoding wall-time drift',()=>{
   const sequence=frames(2.213,30);assert.equal(sequence.length,67);

@@ -29,34 +29,36 @@ test('runtime contains improved interaction affordances', () => {
   assert.match(runtime, /MessageFlowPlayback\.create/);
 });
 
-test('runtime exposes compact animation controls and speed range UI', () => {
+test('compact animation controls include the playback speed selector outside settings', () => {
   assert.match(indexHtml, /class="iconOnlyAnim primaryAnim"/);
-  assert.match(indexHtml, /type="range"[^>]*id="speedSelect"|id="speedSelect"[^>]*type="range"/);
+  assert.match(indexHtml, /<select id="speedSelect" aria-label="Playback speed"/);
+  assert.ok(indexHtml.indexOf('id="speedSelect"')<indexHtml.indexOf('id="playbackMode"'));
   assert.doesNotMatch(indexHtml, />Slow<|>Normal<|>Fast</);
   assert.match(indexHtml, /panelToggleBtn/);
 });
 
 
-test('runtime defines speed slider helpers required by render and animation', () => {
+test('runtime separates the legacy travel baseline from playback speed', () => {
   const runtime = readFileSync(runtimePath, 'utf8');
   assert.match(runtime, /motion\.normalizeSpeed/);
-  assert.match(runtime, /function speedToRangeValue\(/);
-  assert.match(runtime, /function speedDisplayLabel\(/);
+  assert.match(runtime, /playbackRate:playbackPreferences\(\).playbackRate/);
+  assert.match(runtime, /documents\.playbackRates/);
   assert.match(indexHtml, /src\/animation\/timeline\.js/);
   assert.match(indexHtml, /src\/animation\/playback\.js/);
 });
 
 
-test('runtime exposes resized panel and radio play mode controls', () => {
-  assert.match(indexHtml, /class="playModeGroup"/);
-  assert.match(indexHtml, /name="animationMode" value="step"/);
-  assert.match(indexHtml, /name="animationMode" value="auto"/);
+test('runtime exposes the resizable panel and direct playback buttons', () => {
+  assert.match(indexHtml, /<button id="playbackMode"/);
+  assert.match(indexHtml, /<button id="loopAnimation".*aria-pressed="false".*hidden/);
+  assert.doesNotMatch(indexHtml, /id="(?:playbackOptions|modeSelect|rangeLoop)"/);
   assert.match(indexHtml, /sidePanelResizeHandle/);
   const runtime = readFileSync(runtimePath, 'utf8');
   assert.match(runtime, /startFlowPanelResize/);
   assert.match(runtime, /setAnimationModeUi/);
-  assert.match(runtime, /prevBtn\.disabled = isAutoMode/);
-  assert.match(runtime, /nextBtn\.disabled = isAutoMode/);
+  assert.match(indexHtml, /id="prevMessageBtn"/);
+  assert.match(indexHtml, /id="nextMessageBtn"/);
+  assert.doesNotMatch(indexHtml, /id="(?:prevBtn|nextBtn|phaseInspection|exportPresentationBtn)"/);
 });
 
 
@@ -76,7 +78,7 @@ test('runtime supports requested presentation and editing shortcuts', () => {
 test('runtime defaults to auto mode and example includes processing images', () => {
   const runtime = readFileSync(runtimePath, 'utf8');
   assert.match(runtime, /animationMode: 'auto'/);
-  assert.match(indexHtml, /name="animationMode" value="auto" checked/);
+  assert.match(indexHtml, /id="playbackMode".*>Auto<\/span>/);
   assert.match(runtime, /exampleProcessingImage/);
   assert.match(runtime, /processingImageDataUrl:d\.image \|\| ''/);
   assert.match(runtime, /if\(drag\?\.type === 'pan'\) return 'grabbing'/);

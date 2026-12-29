@@ -51,7 +51,7 @@ test('drag and undo change the affected geometry while preserving unrelated SVG 
   const path=page.locator('#path-request'),original=await path.getAttribute('d');
   const handle=await path.elementHandle();
   await observe(page,['#gridRect','.componentGroup[data-id=web2]','#path-other',
-    '.flowLabelGroup[data-id=other]','.flowItem[data-flow-id=other]','.timelineMessage:last-child']);
+    '.flowLabelGroup[data-id=other]','.flowItem[data-flow-id=other]','.presentationStep:last-child .timelineMessage']);
   await page.mouse.move(x,y);
   await page.mouse.down();
   await page.mouse.move(x+55,y+25,{steps:5});
@@ -75,7 +75,7 @@ test('a viewport refresh preserves selected connection handles and presentation 
   await page.locator('#presentationBtn').click();
   await expect(page.locator('.flowEndpointHandle')).toHaveCount(0);
   const active=await page.locator('.timelineMessage').first().elementHandle();
-  await observe(page,['#presentationDetails','.storyImage img','.timelineMessage:last-child']);
+  await observe(page,['#presentationDetails','.storyImage img','.presentationStep:last-child .timelineMessage']);
   await page.locator('#startBtn').click();
   await page.getByRole('button',{name:'Pause animation',exact:true}).click();
   await unchanged(page);
@@ -89,7 +89,7 @@ test('transfer and processing frames update only live marks and meters',async({p
   const token=page.locator('.messageToken circle').first();
   const first=page.locator('.flowItem[data-flow-id=request]');
   const idle=['#viewport #componentsLayer','#connectionsLayer','#labelsLayer','#annotationsLayer',
-    '.flowItem[data-flow-id=other]','.timelineMessage:last-child'];
+    '.flowItem[data-flow-id=other]','.presentationStep:last-child .timelineMessage'];
   const card=await first.elementHandle();
   const timeline=await page.locator('.timelineMessage').first().elementHandle();
   const label=await page.locator('.flowLabelGroup[data-id=request]').elementHandle();

@@ -4,9 +4,6 @@
 .playbackSummary>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #playbackCounter{font-weight:600}
 #playbackPhase{font-size:10px}
-.playbackOptions{min-width:0}
-.playbackOptions summary{width:36px;box-sizing:border-box}
-.playbackOptions .playbackPanel{max-height:calc(100dvh - 160px);overflow-y:auto;overscroll-behavior:contain;gap:10px}
 .playbackHint{margin:0;font-size:11px;line-height:1.5;color:var(--muted)}
 .presentationDisplayOption{display:flex;gap:10px;align-items:center;font-size:12px;line-height:1.5;cursor:pointer}
 .presentationDisplayOption input{flex:0 0 16px;margin:0}
@@ -28,5 +25,5 @@
 }
 @media(max-width:420px){
   .animationBar{gap:3px;grid-template-columns:repeat(4,32px) minmax(0,1fr) 32px}
-  .animationBar>button,.animationBar>.iconOnlyAnim,.playbackOptions summary{width:32px;min-width:32px}
+  .animationBar>button,.animationBar>.iconOnlyAnim{width:32px;min-width:32px}
 }

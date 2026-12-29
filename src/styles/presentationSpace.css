@@ -1,6 +1,7 @@
 /* Presentation owns its layout; the SVG is exactly the unobstructed drawing area. */
 .presentationActions,.presentationZoom,.presentationPanelTabs{display:none}
 .playbackDock{display:contents}
+.presentation .app{grid-template-columns:minmax(0,1fr)}
 .presentation .toolbar{height:80px;min-height:80px;padding:8px 20px;gap:12px;flex-wrap:nowrap}
 .presentation .toolbar .brand,.presentation .toolbar .documentIdentity{display:none}
 .presentation .presentationSummary{position:static;pointer-events:auto;flex:1;min-width:0;color:#f5f8fc;margin:0}
@@ -8,9 +9,9 @@
 .presentation .presentationSummary h1{font-size:20px;line-height:22px;letter-spacing:-.015em;height:44px;min-height:44px;margin:0;font-weight:600}
 .presentation .presentationSummary p{font-size:12px;line-height:16px;height:16px;margin:0;color:#bbcadd}
 .presentation .presentationActions{display:flex;align-items:center;gap:8px;flex:0 0 auto}
-.presentation .presentationActions button,.presentation .toolbar .presentAction{height:36px;min-height:36px;margin:0;padding:8px 10px;border-radius:8px;font-size:12px}
-.presentation .presentationActions button{color:#e4ecf7;background:#2e3e55;border-color:#53647c}
-.presentation .presentationActions button[aria-expanded="true"]{background:#3c5272;border-color:#98b9e6}
+.presentation .presentationActions>button,.presentation .toolbar .presentAction{height:36px;min-height:36px;margin:0;padding:8px 10px;border-radius:8px;font-size:12px}
+.presentation .presentationActions>button{color:#e4ecf7;background:#2e3e55;border-color:#53647c}
+.presentation .presentationActions>button[aria-expanded="true"]{background:#3c5272;border-color:#98b9e6}
 .presentation .toolbar .presentAction{background:#edf4ff;color:#234984;border-color:#edf4ff}
 .presentation .main{grid-template-columns:minmax(0,1fr) min(var(--presentation-side-w,320px),44vw);min-height:0;transition:none}
 .presentation.panelClosed .main{grid-template-columns:minmax(0,1fr)}
@@ -47,8 +48,19 @@
   .presentation .presentationSummary h1{font-size:18px}
   .presentation .presentationActions{gap:4px}
   .presentation .presentationActions .label,.presentation .toolbar .presentAction .label{display:none}
-  .presentation .presentationActions button,.presentation .toolbar .presentAction{width:36px;min-width:36px;justify-content:center;padding:8px}
+  .presentation .presentationActions>button,.presentation .toolbar .presentAction{width:36px;min-width:36px;justify-content:center;padding:8px}
   .presentation .playbackDock{padding:6px 10px}
   .presentation .sideHead{padding-left:6px;padding-right:40px}
   .presentationPanelTabs button{font-size:11px;padding:6px}
+}
+@media(max-width:540px){
+  .presentation:not(.panelClosed) .main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) min(31dvh,230px)}
+  .presentation .sidePanel{border-top:1px solid var(--workspace-border);border-left:none}
+  .presentation .sidePanelResizeHandle{display:none}
+}
+@media(max-width:400px){
+  .presentation .toolbar{flex-wrap:wrap;height:116px;align-content:center;gap:4px 8px}
+  .presentation .presentationSummary{flex-basis:100%}
+  .presentation .toolbar .presentAction{margin-left:auto}
+  .presentation .toolbar .presentationMenu .presentationSettings{top:110px;max-height:calc(100dvh - 122px)}
 }

@@ -10,6 +10,7 @@ import { createId } from '../utils/id.js';
  * @property {string} notes
  * @property {string|null} imageRef
  * @property {'afterPrevious'|'withPrevious'} executionMode
+ * @property {{travelMs?:number,arrivalMs?:number,processingMs?:number,delayMs?:number,checkpoint?:boolean}} [animationTiming]
  * @property {Record<string, unknown>} presentation
  */
 export function createFlowStep(data = {}){
@@ -22,6 +23,7 @@ export function createFlowStep(data = {}){
     notes: data.notes || '',
     imageRef: data.imageRef ?? data.processingImageDataUrl ?? null,
     executionMode: data.executionMode || data.timing || 'afterPrevious',
+    ...(data.animationTiming && {animationTiming:{...data.animationTiming}}),
     presentation: data.presentation || {},
   };
 }

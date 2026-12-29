@@ -3,10 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { diagram } from '../fixtures/diagram.js';
 import {exportFile} from './exportHelpers.js';
-import {saved,stored} from './autosaveHelpers.js';
+import {saved,stored,savedSteps as flowData} from './autosaveHelpers.js';
 
 const key = 'event-flow-designer-state-v1';
-const flowData = async page => (await saved(page)).messageFlows;
 async function example(page){
   await page.goto('/');
   await page.locator('#emptyExampleBtn').click();
@@ -337,14 +336,13 @@ test('reloading an open edit keeps the committed document', async ({page}) => {
   expect(await flowData(page)).toEqual(original);
   await expect(page.getByRole('dialog')).toBeHidden();
 });
-test('turning Loop off completes playback once and leaves it stopped', async ({page}) => {
+test('editor completes a single pass even with presentation Loop saved', async ({page}) => {
   await page.clock.install();
   await page.goto('/');
   const data = diagram(); data.messageFlows = data.messageFlows.slice(0,1);
+  data.settings.loopAnimation=true;
   await importDiagram(page, data);
-  await page.getByLabel('Playback settings', {exact:true}).click();
-  await page.getByLabel('Loop', {exact:true}).uncheck();
-  await page.getByLabel('Playback settings', {exact:true}).click();
+  await expect(page.locator('#loopAnimation')).toBeHidden();
   await page.getByRole('button', {name:'Start animation',exact:true}).click();
   await page.clock.runFor(7000);
   await expect(page.locator('#animStatus')).toHaveText('Animation stopped');

@@ -28,7 +28,8 @@ export async function stored(page){
   const inflate=record=>{
     if(!record)return null;
     const data=JSON.parse(record.json);
-    data.messageFlows.forEach((f,i)=>{
+    const flows=data.scenarios?.flatMap(s=>s.messageFlows) || data.messageFlows;
+    flows.forEach((f,i)=>{
       const key=record.refs[i];
       if(key && !keys.includes(key))throw new Error('Dangling image reference');
       f.processingImageDataUrl=key?urls[keys.indexOf(key)]:'';
@@ -45,4 +46,9 @@ export async function savedText(page){
 
 export async function saved(page){
   return JSON.parse(await savedText(page));
+}
+
+export async function savedSteps(page){
+  const data=await saved(page);
+  return data.scenarios?data.scenarios.find(s=>s.id===data.activeScenarioId).messageFlows:data.messageFlows;
 }

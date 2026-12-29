@@ -6,11 +6,8 @@
   const text=(value,x,y,size=16,extra='')=>`<text x="${x}" y="${y}" font-size="${size}" fill="#27354a" ${extra}>${esc(value)}</text>`;
   const rect=(x,y,w,h,fill,extra='')=>`<rect x="${x}" y="${y}" width="${Math.max(0,w)}" height="${Math.max(0,h)}" fill="${fill}" ${extra}/>`;
   const dash=(style,width)=>style==='dashed'?`${width*4} ${width*3}`:style==='dotted'?`${width} ${width*2}`:'none';
-  function bounds(boxes){
-    if(!boxes.length)return {x:0,y:0,width:640,height:360};
-    const x=Math.min(...boxes.map(b=>b.x)),y=Math.min(...boxes.map(b=>b.y));
-    return {x,y,width:Math.max(1,Math.max(...boxes.map(b=>b.x+b.width))-x),height:Math.max(1,Math.max(...boxes.map(b=>b.y+b.height))-y)};
-  }
+  const focusModel=root.MessageFlowPresentationFocus;
+
   function create(snapshot,options){
     const animated=['gif','video'].includes(options.format),showStory=options.composition==='presentation';
     const timeline=root.MessageFlowExportTimeline.build(animated?snapshot.flows:[],options);
@@ -45,29 +42,42 @@
       return {id:f.id,anchor:{x:f.labelX,y:f.labelY},width:Math.max(90,...lines.map(line=>measure.measureText(line).width+48)),height:lines.length*19+16,offset:f.labelOffset,lines};
     });
     const labels=root.MessageFlowLabels.layoutLabels(labelItems,snapshot.components.filter(c=>c.shape!=='package'));
-    const sceneBounds=bounds([...snapshot.components.map(c=>c.bounds),...(animated?snapshot.flows:connections).map(f=>f.bounds),...labels.values()]);
+    const sceneBounds=focusModel.bounds([...snapshot.components.map(c=>c.bounds),...(animated?snapshot.flows:connections).map(f=>f.bounds),...labels.values()]);
     const area={x:32,y:showStory?150:32,width:showStory && (options.details||options.images)?860:1216,height:showStory?514:656};
     // Include room for token labels and processing bubbles in fitted animation frames.
     const padding=animated?95:28;
     const world=options.framing==='viewport'?snapshot.viewport:{x:sceneBounds.x-padding,y:sceneBounds.y-padding,width:sceneBounds.width+padding*2,height:sceneBounds.height+padding*2};
-    const zoom=Math.min(area.width/world.width,area.height/world.height);
-    const tx=area.x+(area.width-world.width*zoom)/2-world.x*zoom,ty=area.y+(area.height-world.height*zoom)/2-world.y*zoom;
-    const outputScale=zoom*options.width/1280;
-    const unit=1/outputScale;
-    const tokenView={x:(area.x-tx)/zoom,y:(area.y-ty)/zoom,width:area.width/zoom,height:area.height/zoom};
+    const overview=focusModel.center(world,area,Math.min(area.width/world.width,area.height/world.height));
+    const settings=animated && options.useFocus!==false?focusModel.resolve(snapshot.settings):null;
+    const inactive=options.inactive??settings?.inactive??true;
+    function processingItems(flows){
+      return flows.map(f=>{
+        const target=lookup.get(f.targetComponentId),width=Math.max(180,Math.min(280,target.width+60));
+        const heading=flows.filter(other=>other.targetComponentId===target.id).length>1?wrap(f.messageText||'Message',width-24,11,1)[0]:'';
+        const lines=wrap(f.actionText||'Processing…',width-24,12,4);
+        return {id:f.id,target,width,height:24+lines.length*17+(heading?18:0),heading,lines};
+      });
+    }
+    const entries=timeline.timeline.entries;
+    const camera=settings?.follow && options.framing!=='viewport' ?
+      focusModel.camera(settings,entries,area,lookup,id=>lookup.get(id)?.bounds,f=>f.bounds,
+        flows=>options.processing?root.MessageFlowLabels.layoutCallouts(processingItems(flows),snapshot.components).values():[]):null;
+    const units=zoom=>1280/(zoom*options.width);
     const measures=new Map();
-    if(animated){
-      for(const entry of timeline.entries){
-        for(const [id,path] of layout.routes(entry.flows,Math.max(1,unit))) measures.set(id,path);
-      }
+    for(const entry of entries){
+      const unit=units(camera?.zoom(entry.index) || overview.zoom);
+      for(const [id,path] of layout.routes(entry.flows,Math.max(1,unit)))measures.set(id,path);
     }
 
-    function flowPath(f,active){
-      const width=f.style?.thickness??1.7,color=f.style?.color||'#475569';
+    function flowPath(f,active,scene){
+      const effect=scene?.connection(f.id),trace=effect==='trace';
+      if(effect==='hidden' || (animated && !inactive && !trace && !active.has(f.id)))return '';
+      const width=trace?2.5:f.style?.thickness??1.7,color=trace?focusModel.traceColor:f.style?.color||'#475569';
       const opacity=f.style?.opacity??1;
+      const strength=trace || !animated || active.has(f.id) ? 1 : scene ? .15*scene.opacity : .24;
       const head=`export-arrow-${snapshot.flows.indexOf(f)}`;
       const d=animated && active.has(f.id) ? measures.get(f.id)?.d : f.d;
-      return `<defs><marker id="${head}" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="${esc(color)}" fill-opacity="${opacity}"/></marker></defs><path id="path-${esc(f.id)}" d="${esc(d || f.d)}" fill="none" stroke="${esc(color)}" stroke-width="${width}" stroke-opacity="${opacity}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${dash(f.style?.lineStyle,width)}" marker-end="url(#${head})" opacity="${animated && !active.has(f.id) ? .24:1}"/>`;
+      return `<defs><marker id="${head}" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="${esc(color)}" fill-opacity="${opacity}"/></marker></defs><path id="path-${esc(f.id)}" d="${esc(d || f.d)}" fill="none" stroke="${esc(color)}" stroke-width="${width}" stroke-opacity="${opacity}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${dash(f.style?.lineStyle,width)}" marker-end="url(#${head})" opacity="${strength}"/>`;
     }
 
     function annotation(c){
@@ -78,6 +88,24 @@
     }
     const componentMarkup=snapshot.components.map(c=>c.markup).join('');
     const annotations=snapshot.components.map(annotation).join('');
+    function focusedComponents(scene){
+      if(!scene)return annotations+componentMarkup;
+      let links='',items='';
+      for(const c of snapshot.components){
+        const {highlight,opacity}=scene.component(c);
+        if(!opacity)continue;
+        if(c.annotatedElementId){
+          const target=lookup.get(c.annotatedElementId);
+          if(target && scene.component(target).opacity)links+='<g opacity="'+opacity+'">'+annotation(c)+'</g>';
+        }
+        if(highlight){
+          const attrs=Object.entries(focusModel.outline(c)).map(([k,v])=>k+'="'+v+'"').join(' ');
+          items+='<rect class="focusOutline" '+attrs+'/>';
+        }
+        items+='<g opacity="'+opacity+'">'+c.markup+'</g>';
+      }
+      return links+items;
+    }
     function labelMarkup(){return labelItems.map(item=>{
       const box=labels.get(item.id),f=staticFlows.find(f=>f.id===item.id);
       const middle=box.y+box.height/2;
@@ -86,9 +114,12 @@
       const lines=item.lines.map((line,i)=>`<text x="${box.x+32}" y="${middle-(item.lines.length-1)*9.5+i*19}" font-size="15" font-weight="550" fill="${esc(f.style?.textColor||'#1e293b')}" fill-opacity="${f.style?.textOpacity??1}">${esc(line)}</text>`).join('');
       return `<g class="exportFlowLabel" dominant-baseline="middle">${badge}${number}${lines}</g>`;
     }).join('');}
-    function feedback(frame){
+    function feedback(frame,{panX,panY,zoom}){
+      const unit=units(zoom);
+      const tokenView={x:(area.x-panX)/zoom,y:(area.y-panY)/zoom,width:area.width/zoom,height:area.height/zoom};
       const active=frame.flows;let result='';
-      const {travel,tail,pulse,processing}=root.MessageFlowTimeline.visuals(frame,options.reducedMotion);
+      const processingIds=frame.processingFlows && new Set(frame.processingFlows.map(flow=>flow.id));
+      const {travel,tail,pulse}=root.MessageFlowTimeline.visuals(frame,options.reducedMotion);
       const seen=new Set(),tokens=[];
       for(const f of active){
         const path=measures.get(f.id);
@@ -105,7 +136,8 @@
           const c=arrived?target:source;
           if(!seen.has(c.id)){const p=arrived?3+pulse*9:4;result+=rect(c.x-p,c.y-p,c.width+2*p,c.height+2*p,'none',`class="exportPulse" rx="7" stroke="#d98b16" stroke-width="1.5" opacity="${(1-pulse)*.75}"`);seen.add(c.id);}
         }
-        if(frame.phase==='processing' && !seen.has(target.id)){
+        if(frame.phase==='processing' && !seen.has(target.id) && (!processingIds || processingIds.has(f.id))){
+          const processing=root.MessageFlowTimeline.processingProgress(frame,target.id,options.reducedMotion);
           const w=Math.max(4,Math.min(48,target.width-12)),x=target.x+(target.width-w)/2,y=target.y+target.height+5;
           result+=rect(x,y,w,3,'#f2e5cb')+rect(x,y,w*processing,3,'#c98718');seen.add(target.id);
         }
@@ -129,14 +161,11 @@
         }
       }
       if(frame.phase==='processing' && options.processing){
-        const items=active.map(f=>{
-          const target=lookup.get(f.targetComponentId),width=Math.max(180,Math.min(280,target.width+60));
-          const heading=active.filter(other=>other.targetComponentId===target.id).length>1?wrap(f.messageText||'Message',width-24,11,1)[0]:'';
-          const lines=wrap(f.actionText||'Processing…',width-24,12,4);
-          return {id:f.id,target,width,height:24+lines.length*17+(heading?18:0),heading,lines};
-        });
-        const boxes=root.MessageFlowLabels.layoutCallouts(items,snapshot.components,world);
+        const items=processingItems(active);
+        const boxes=root.MessageFlowLabels.layoutCallouts(items,snapshot.components,camera?tokenView:world);
+
         for(const item of items){
+          if(processingIds && !processingIds.has(item.id))continue;
           const box=boxes.get(item.id),c=item.target,clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
           const end={x:clamp(c.x+c.width/2,box.x,box.x+box.width),y:clamp(c.y+c.height/2,box.y,box.y+box.height)};
           const start={x:clamp(end.x,c.x,c.x+c.width),y:clamp(end.y,c.y,c.y+c.height)};
@@ -152,10 +181,11 @@
       if(!showStory)return '';
       const fs=frame.flows;
       const summary=root.MessageFlowMotion.summary(fs,id=>lookup.get(id)?.name||'Component');
-      let markup=multiline(snapshot.name,32,30,1000,12,1,'font-weight="600" fill-opacity=".65"')+multiline(summary.name||snapshot.name,32,76,area.width,28,2,'font-weight="650"');
+      const heading=options.scenarioHeading && snapshot.scenarioName?snapshot.scenarioName:snapshot.name;
+      let markup=multiline(heading,32,30,1000,12,1,'font-weight="600" fill-opacity=".65"')+multiline(summary.name||snapshot.name,32,76,area.width,28,2,'font-weight="650"');
       markup+=multiline(summary.route,32,130,area.width,13,1,'fill-opacity=".72"');
 
-      const status=({transfer:'Sending',arrived:'Received',processing:'Processing',completed:'Finished',ready:'Diagram'})[frame.phase];
+      const status=({transfer:'Sending',arrived:'Received',processing:'Processing',delay:'Delay',checkpoint:'Checkpoint',completed:'Finished',ready:'Diagram'})[frame.phase];
       markup+=rect(1078,22,170,30,'#fff5df','rx="6" stroke="#edd2a0"')+text(status,1163,42,12,'text-anchor="middle"');
       if(options.details||options.images){
         markup+=rect(916,150,332,514,'#edf1f6','rx="12"');
@@ -180,10 +210,15 @@
     function svgAt(time=0){
       let frame=root.MessageFlowExportTimeline.at(timeline,time);
       if(!animated){const chosen=root.MessageFlowExportTimeline.groups(snapshot.flows)[snapshot.selectedIndex]||[];frame={phase:'ready',flows:chosen,progress:0,completed:[]};}
-      const active=new Set(frame.flows.map(f=>f.id));
-      const visible=animated&&!options.inactive?connections.filter(f=>active.has(f.id)):connections;
+      const finished=frame.phase==='completed';
+      const scene=settings && focusModel.scene(settings,lookup,snapshot.flows,frame.flows,frame.completed,finished);
+      const active=new Set(frame.flows.map(f=>f.id).filter(id=>!scene || scene.connection(id)==='active'));
+      const duration=entries[frame.index-timeline.first]?.transfer.duration;
+      const view=camera?.at(frame,duration,options.reducedMotion) || overview;
+      const {zoom,panX:tx,panY:ty}=view;
+
       const activeMarker=animated?'<marker id="export-active" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#d98b16"/></marker>':'';
-      return `<svg xmlns="${ns}" width="${options.width}" height="${options.height}" viewBox="0 0 1280 720" font-family="Segoe UI, Arial, sans-serif"><defs><clipPath id="export-clip">${rect(area.x,area.y,area.width,area.height,'#fff')}</clipPath>${activeMarker}</defs>${rect(0,0,1280,720,'#fff')}<g clip-path="url(#export-clip)"><g transform="translate(${tx} ${ty}) scale(${zoom})">${visible.map(f=>flowPath(f,active)).join('')}${annotations}${componentMarkup}${animated?feedback(frame):labelMarkup()}</g></g>${story(frame)}</svg>`;
+      return `<svg xmlns="${ns}" width="${options.width}" height="${options.height}" viewBox="0 0 1280 720" font-family="Segoe UI, Arial, sans-serif"><defs><clipPath id="export-clip">${rect(area.x,area.y,area.width,area.height,'#fff')}</clipPath>${activeMarker}</defs>${rect(0,0,1280,720,'#fff')}<g clip-path="url(#export-clip)"><g transform="translate(${tx} ${ty}) scale(${zoom})">${connections.map(f=>flowPath(f,active,scene)).join('')}${focusedComponents(scene)}${animated?feedback(frame,view):labelMarkup()}</g></g>${story(frame)}</svg>`;
     }
     async function prepare(signal){
       if(!showStory||!options.images)return;

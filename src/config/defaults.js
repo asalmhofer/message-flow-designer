@@ -6,6 +6,7 @@ export function defaultPreferences(){
     snapToGrid: true,
     smartGuides: true,
     animationSpeed: 'normal',
+    playbackRate: 1,
     animationMode: 'auto',
     defaultConnectorType: 'straight',
     showInactiveConnectorsInPresentation: true,

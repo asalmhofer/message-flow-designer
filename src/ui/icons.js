@@ -2,6 +2,10 @@
 (function(root){
   'use strict';
   const paths = {
+    timeline:'M3 5h9v5H3zM15 5h6v5h-6zM3 14h5v5H3zM11 14h10v5H11z',
+    rangeStart:'M9 4H5v16h4M10 12h10M15 7l5 5-5 5',
+    rangeEnd:'M15 4h4v16h-4M14 12H4M9 7l-5 5 5 5',
+    clock:'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 7v5l3 2',
     storage:'M4 5.5a8 3.5 0 1 0 16 0 8 3.5 0 1 0-16 0M4 5.5v13c0 1.9 3.6 3.5 8 3.5s8-1.6 8-3.5v-13M4 12c0 1.9 3.6 3.5 8 3.5s8-1.6 8-3.5',
     compact:'M4 5h1m4 0h11M4 12h1m4 0h11M4 19h1m4 0h11',
     detailed:'M4 3h16v7H4zM4 14h16v7H4z',
@@ -42,7 +46,6 @@
     redo:'M16 4l5 5-5 5M21 9H10a6 6 0 000 12',
     play:'M8 4l12 8-12 8z', pause:'M8 5v14M16 5v14', stop:'M6 6h12v12H6z',
     previous:'M15 5l-7 7 7 7', next:'M9 5l7 7-7 7',
-    phasePrevious:'M5 5v14M18 5l-9 7 9 7z', phaseNext:'M19 5v14M6 5l9 7-9 7z',
     down:'M6 9l6 6 6-6', up:'M6 15l6-6 6 6',
     close:'M6 6l12 12M18 6L6 18',
     grip:'M8 5h.01M16 5h.01M8 12h.01M16 12h.01M8 19h.01M16 19h.01',
@@ -60,7 +63,9 @@
     panel:'M3 4h18v16H3zM15 4v16',
     fullscreen:'M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5',
     exitFullscreen:'M3 8h5V3M21 8h-5V3M16 21v-5h5M8 21v-5H3',
-    repeat:'M4 8h13l-3-3M20 16H7l3 3M20 8v4M4 16v-4'
+    automatic:'M14 2 4 14h7l-1 8 10-12h-7z',
+    manual:'M8 13V4a2 2 0 014 0v7-2a1.6 1.6 0 013.2 0v2-1a1.6 1.6 0 013.2 0v2a1.6 1.6 0 013.2 0v3c0 4-2.6 7-6.6 7h-2c-2.5 0-4-1-5.5-3l-4-5a2 2 0 013-2.6L8 13z',
+    repeat:'M16 3l4 4-4 4M20 7H7a4 4 0 00-4 4v1M8 21l-4-4 4-4M4 17h13a4 4 0 004-4v-1'
   };
   function svg(name){
     return `<svg class="uiIcon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name] || paths.settings}"/></svg>`;

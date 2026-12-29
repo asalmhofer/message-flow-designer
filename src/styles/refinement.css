@@ -52,22 +52,6 @@ button:disabled{opacity:.4;cursor:default}
 .animationBar .iconOnlyAnim.primaryAnim{background:#2563eb;color:#fff;border-color:#2563eb;box-shadow:none}
 .animationBar .iconOnlyAnim.primaryAnim:hover{background:#1d4ed8;border-color:#1d4ed8}
 .playbackSummary{max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:1.5;color:var(--muted);padding:0 6px}
-.playbackOptions summary{height:36px;min-width:36px;justify-content:center;padding:8px;border-color:transparent}
-.playbackOptions .playbackPanel{top:auto;bottom:calc(100% + 12px);left:auto;right:0;width:310px;max-width:min(310px,85vw);gap:12px;padding:16px;border-radius:12px}
-.playbackSectionTitle{font-size:11px;font-weight:650;color:var(--muted)}
-.playbackPanel .phaseControls{display:flex;gap:8px}
-.playbackPanel button{width:auto;height:36px;min-height:36px;padding:6px 8px;justify-content:center;border:1px solid var(--border);font-size:11px}
-.playbackPanel .phaseControls button{flex:1}
-.playbackPanel .uiIcon{width:16px;height:16px;flex-basis:16px}
-.playbackPanel .playModeGroup{width:100%;border-radius:7px;background:#f3f5f9;padding:3px}
-.playbackPanel .playModeOption{flex:1;justify-content:center;min-height:34px;padding:7px 12px;border-radius:5px;font-size:12px}
-.playbackPanel .playModeGroup{height:auto}
-.playbackPanel .playModeOption input{position:static;opacity:1;pointer-events:auto;width:14px;height:14px;margin:0;accent-color:#2563eb}
-.playbackPanel .speedControl{background:none;border:0;padding:0;gap:10px;font-size:12px}
-.playbackPanel .speedControl input{width:100%;flex:1;min-width:40px}
-.playbackPanel .loopControl{font-size:12px;gap:8px;min-height:28px}
-.playbackPanel input[type="checkbox"]{width:16px;height:16px;accent-color:#2563eb}
-.playbackPanel .menuDivider{margin:0}
 .presentationSummary{position:absolute;top:26px;left:32px;right:32px;pointer-events:none;color:#172033}
 .presentationEyebrow{display:flex;align-items:center;gap:12px;font-size:12px;font-weight:600;color:#64748b}
 .phaseChip{font-size:11px;color:#2563eb;background:#eff6ff;border:1px solid #dbeafe;border-radius:6px;padding:4px 8px}
@@ -106,13 +90,6 @@ button:disabled{opacity:.4;cursor:default}
 .presentation .animationBar button{color:#e2e8f0}
 .presentation .animationBar .primaryAnim{background:#2563eb;color:#fff}
 .presentation .playbackSummary{color:#c4cedd}
-.presentation .playbackOptions summary{background:transparent;color:#c4cedd;border:0}
-.presentation .playbackPanel{background:#fff;color:#172033;border-color:#dce2eb}
-.presentation .playbackPanel button{background:#fff;color:#172033;border-color:#dce2eb}
-.presentation .playbackPanel .playModeGroup{background:#f3f5f9;border-color:#dce2eb}
-.presentation .playbackPanel .playModeOption{color:#657187}
-.presentation .playbackPanel .playModeOption.active{background:#dbeafe;color:#1d4ed8;box-shadow:none}
-.presentation .playbackPanel .speedControl,.presentation .playbackPanel .speedDisplay{color:#172033}
 .presentation .componentShape{filter:none}
 .presentation .componentGroup.processing .componentShape{filter:none}
 .presentation .flowPath.active,.presentation .activeConnectionOverlay{filter:none}

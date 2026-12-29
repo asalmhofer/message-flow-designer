@@ -82,9 +82,12 @@
         find('.storageSummary').textContent='';
       }
       const large=find('.storageLarge');
-      const steps=getDocument().messageFlows.filter(f=>f.processingImageDataUrl && imageSize(f.processingImageDataUrl)>=largeImage);
+      const doc=getDocument();
+      const steps=(doc.scenarios || [doc]).flatMap(s=>s.messageFlows
+        .filter(f=>f.processingImageDataUrl && imageSize(f.processingImageDataUrl)>=largeImage)
+        .map(f=>(doc.scenarios?s.name+' / ':'')+f.sequenceNumber));
       large.hidden=!steps.length;
-      large.textContent=steps.length?'Large images in '+(steps.length===1?'step ':'steps ')+steps.map(f=>f.sequenceNumber).join(', ')+
+      large.textContent=steps.length?'Large images in '+(steps.length===1?'step ':'steps ')+steps.join(', ')+
         '. Smaller images can reduce storage and JSON file size.':'';
     }
 

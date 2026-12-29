@@ -10,11 +10,12 @@
       const inputs=[groups];
       for(const group of groups)for(const flow of group.flows)inputs.push(flow.messageText);
       if(inputs.length!==previous.length || inputs.some((value,i)=>previous[i]!==value)){
-        const focused=document.activeElement?.dataset.presentationGroup;
+        const {presentationGroup,playGroup}=document.activeElement?.dataset || {};
         timeline.innerHTML=groups.map(html).join('');
-        buttons=Array.from(timeline.children);
+        buttons=Array.from(timeline.querySelectorAll('[data-presentation-group]'));
         previous=inputs;
-        if(focused!==undefined)buttons[Number(focused)]?.focus({preventScroll:true});
+        if(presentationGroup!==undefined)buttons[Number(presentationGroup)]?.focus({preventScroll:true});
+        if(playGroup!==undefined)timeline.querySelector('[data-play-group="'+playGroup+'"]')?.focus({preventScroll:true});
       }
       buttons.forEach((button,i)=>{
         const value=i===index?'step':'false';
@@ -34,7 +35,7 @@
     function render({rows,groups,animation,active,progress}){
       activeMeters=[];
       const phase=animation.phase;
-      const status=animation.manualWaiting?'Completed':({transfer:'Sending',arrived:'Received',processing:'Processing'})[phase];
+      const status=animation.manualWaiting?'Completed':({transfer:'Sending',arrived:'Received',processing:'Processing',delay:'Delay',checkpoint:'Checkpoint'})[phase];
       function update(node,done,playing){
         let entry=meters.get(node);
         if(!entry){
@@ -56,9 +57,11 @@
         setValue(entry,done?1:playing?progress:0);
         if(playing)activeMeters.push(entry);
       }
+      const unfinished=animation.processingFlows && new Set(animation.processingFlows.map(flow=>flow.id));
       for(const node of rows){
         const id=node.dataset.flowId;
-        update(node,animation.completed.has(id),active.has(id));
+        const done=animation.completed.has(id) || (unfinished && active.has(id) && !unfinished.has(id));
+        update(node,done,active.has(id));
       }
       buttons.forEach((button,i)=>{
         const group=groups[i];

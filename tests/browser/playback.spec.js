@@ -13,11 +13,8 @@ async function seed(page,data=journey()){
   await page.locator('#importInput').setInputFiles({name:'Playback.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
   await expect(page.locator('.flowItem')).toHaveCount(data.messageFlows.length);
 }
-async function options(page,open=true){
-  if((await page.locator('#playbackOptions').getAttribute('open')!==null)!==open) await page.getByLabel('Playback settings',{exact:true}).click();
-}
 async function manual(page){
-  await options(page);await page.getByRole('radio',{name:'Manual',exact:true}).check();await options(page,false);
+  await page.getByRole('button',{name:'Auto playback. Switch to Manual',exact:true}).click();
 }
 const next=page=>page.getByRole('button',{name:'Next message',exact:true});
 const phase=page=>page.locator('#playbackPhase');
@@ -86,14 +83,104 @@ test('Manual pause preserves token position and remaining arrival time; Stop can
   await page.clock.runFor(10000);await expect(phase(page)).toHaveText('Ready');await expect(page.locator('.messageToken')).toHaveCount(0);
 });
 
-test('phase inspection cancels automatic phase timing and Next returns to complete message playback',async({page})=>{
-  await seed(page);await manual(page);await next(page).click();await page.clock.runFor(1800);
-  await options(page);await page.getByRole('button',{name:'Next phase',exact:true}).click();
-  await page.clock.runFor(7000);await expect(phase(page)).toHaveText('Processing');
-  await expect(page.locator('#playbackModeHint')).toContainText('Inspecting individual phases');
-  await page.getByRole('button',{name:'Previous phase',exact:true}).click();
-  await page.clock.runFor(7000);await expect(phase(page)).toHaveText('Received');
-  await options(page,false);await next(page).click();
+test('one-click mode changes keep speed and the presentation Loop preference across views and reloads',async({page})=>{
+  const data=journey();
+  data.settings.loopAnimation=true;
+  await seed(page,data);
+  const mode=page.locator('#playbackMode'),loop=page.locator('#loopAnimation');
+  await expect(mode).toHaveText('Auto');
+  await expect(loop).toBeHidden();
+  await expect(page.locator('#playbackOptions')).toHaveCount(0);
+  const icon=()=>mode.locator('path').getAttribute('d');
+  const autoIcon=await icon();
+  await mode.press('Space');
+  await expect(mode).toHaveText('Manual');
+  await expect(mode).toHaveAccessibleName('Manual playback. Switch to Auto');
+  expect(await icon()).not.toBe(autoIcon);
+  await page.selectOption('#speedSelect','1.25');
+  await page.click('#presentationBtn');
+  await expect(mode).toHaveText('Manual');
+  await expect(page.locator('#speedSelect')).toHaveValue('1.25');
+  await expect(loop).toBeVisible();
+  await expect(loop).toBeDisabled();
+  await expect(loop).toHaveAttribute('aria-pressed','false');
+  await mode.press('Enter');
+  await expect(loop).toBeEnabled();
+  await expect(loop).toHaveAttribute('aria-pressed','true');
+  await loop.press('Space');
+  await expect(loop).toHaveAttribute('aria-pressed','false');
+  await mode.click();
+  await page.click('#presentationBtn');
+  await expect(loop).toBeHidden();
+  await expect(mode).toHaveText('Manual');
+  await page.reload();
+  await expect(mode).toHaveText('Manual');
+  await page.click('#presentationBtn');
+  await mode.click();
+  await expect(loop).toHaveAttribute('aria-pressed','false');
+  await expect(page.locator('#speedSelect')).toHaveValue('1.25');
+});
+
+test('presentation can repeat the entire flow, disable Loop live and restore it after editing',async({page})=>{
+  const data=journey();
+  data.messageFlows=data.messageFlows.slice(0,1);
+  Object.assign(data.settings,{loopAnimation:false,timingDefaults:{travelMs:600,arrivalMs:100,processingMs:0}});
+  await seed(page,data);
+  await page.click('#presentationBtn');
+  const loop=page.getByRole('button',{name:'Loop playback',exact:true});
+  await expect(loop).toHaveAttribute('aria-pressed','false');
+  await loop.click();
+  await page.click('#startBtn');
+  await page.clock.runFor(1750);
+  await expect(phase(page)).toHaveText('Sending');
+  await expect(token(page)).toBeVisible();
+  await loop.click();
+  await page.clock.runFor(2500);
+  await expect(phase(page)).toHaveText('Finished');
+  await loop.click();
+  await page.click('#presentationBtn');
+  await expect(loop).toBeHidden();
+  await page.click('#startBtn');
+  await page.clock.runFor(1750);
+  await expect(phase(page)).toHaveText('Finished');
+  await page.click('#presentationBtn');
+  await expect(loop).toHaveAttribute('aria-pressed','true');
+});
+
+test('changing mode in flight preserves the current transfer and its paused position',async({page})=>{
+  await seed(page);
+  await page.click('#startBtn');
+  await page.clock.runFor(450);
+  await page.click('#playbackMode');
+  await expect(phase(page)).toHaveText('Sending');
+  await page.click('#startBtn');
+  const paused=await tokenPosition(page);
+  await page.click('#playbackMode');
+  await page.clock.runFor(3000);
+  await expect(phase(page)).toHaveText('Paused · Sending');
+  expect(await tokenPosition(page)).toEqual(paused);
+  await page.click('#playbackMode');
+  await page.click('#startBtn');
+  await page.clock.runFor(1400);
+  await expect(phase(page)).toHaveText('Received');
+  await page.clock.runFor(3000);
+  await expect(phase(page)).toHaveText('Waiting for Next');
+});
+
+test('the expanded timeline inspects Manual phases and resumes whole-message playback',async({page})=>{
+  await seed(page);await manual(page);
+  await page.click('#timelineToggle');
+  await page.locator('.timePhase.processing').first().click();
+  await expect(phase(page)).toHaveText('Paused · Processing');
+  await page.clock.runFor(7000);
+  await expect(phase(page)).toHaveText('Paused · Processing');
+  await page.locator('.timePhase.arrived').first().click();
+  await expect(phase(page)).toHaveText('Paused · Received');
+  await expect(next(page)).toBeDisabled();
+  await page.click('#startBtn');
+  await page.clock.runFor(4000);
+  await expect(phase(page)).toHaveText('Waiting for Next');
+  await next(page).click();
   await expect(page.locator('#playbackCounter')).toHaveText('Message 3 of 3');
   await page.clock.runFor(4000);await expect(phase(page)).toHaveText('Finished');
 });
@@ -101,9 +188,11 @@ test('phase inspection cancels automatic phase timing and Next returns to comple
 test('switching Manual and Auto while waiting resumes the flow without stale timers',async({page})=>{
   await seed(page);await manual(page);await next(page).click();await page.clock.runFor(4000);
   await expect(phase(page)).toHaveText('Waiting for Next');
-  await options(page);await page.getByRole('radio',{name:'Auto',exact:true}).check();
+  await page.click('#playbackMode');
+  await expect(page.locator('#playbackCounter')).toHaveText('Message 3 of 3');
+  await expect(phase(page)).toHaveText('Sending');
   await page.clock.runFor(1000);await expect(phase(page)).toHaveText('Sending');
-  await page.getByRole('radio',{name:'Manual',exact:true}).check();await options(page,false);
+  await manual(page);
   await page.clock.runFor(12000);await expect(phase(page)).toHaveText('Finished');
 });
 
@@ -111,7 +200,8 @@ test('presentation text switches are independent, live, and survive reload and J
   await seed(page);await manual(page);await page.getByRole('button',{name:'Start presentation mode',exact:true}).click();
   await next(page).click();await page.clock.runFor(300);
   await expect(page.locator('.messageToken text')).toHaveCount(2);
-  await options(page);
+  const display=()=>page.locator('#displayOptions summary').click();
+  await display();
   const names=page.getByRole('checkbox',{name:'Message name beside token',exact:true});
   const actions=page.getByRole('checkbox',{name:'Show processing phase',exact:true});
   await expect(names).toBeChecked();await expect(actions).not.toBeChecked();
@@ -120,18 +210,21 @@ test('presentation text switches are independent, live, and survive reload and J
   await actions.check();await page.clock.runFor(2200);
   await expect(page.locator('.processingCallout')).toHaveCount(2);
   await actions.uncheck();await expect(page.locator('.processingCallout')).toHaveCount(0);
-  await actions.check();await options(page,false);
+  await actions.check();await display();
   await page.getByRole('button',{name:'Close presentation mode',exact:true}).click();
   // Presentation choices leave the editor's labels available.
   await next(page).click();await expect(page.locator('.messageToken text')).toHaveCount(2);
   await page.getByRole('button',{name:'Stop animation',exact:true}).click();
-  await page.reload();await options(page);await expect(names).not.toBeChecked();await expect(actions).toBeChecked();await options(page,false);
+  await page.reload();await page.click('#presentationBtn');await display();
+  await expect(names).not.toBeChecked();await expect(actions).toBeChecked();
+  await page.click('#presentationBtn');
   const download=page.waitForEvent('download');
   await page.getByLabel('File menu',{exact:true}).click();await page.getByRole('button',{name:'Export JSON',exact:true}).click();
   const file=testInfo.outputPath('presentation-options.json');await (await download).saveAs(file);
   const exported=JSON.parse(await readFile(file,'utf8'));
   expect(exported.settings).toMatchObject({showTokenMessageInPresentation:false,showProcessingActionInPresentation:true});
-  await page.locator('#importInput').setInputFiles(file);await options(page);await expect(names).not.toBeChecked();await expect(actions).toBeChecked();
+  await page.locator('#importInput').setInputFiles(file);await page.click('#presentationBtn');await display();
+  await expect(names).not.toBeChecked();await expect(actions).toBeChecked();
 });
 
 test('simultaneous processing actions at the same component have distinct, unobstructed callouts',async({page},testInfo)=>{
@@ -153,7 +246,7 @@ for(const width of [1280,980]) test(`playback and presentation layout stays fixe
   const data=journey();data.settings.showProcessingActionInPresentation=true;
   await page.setViewportSize({width,height:720});await seed(page,data);
   async function boxes(presentation){
-    const ids=['animationBar','prevMessageBtn','startBtn','nextMessageBtn','stopBtn','playbackSummary','playbackOptions',...(presentation?['presentationMessage','presentationRoute','presentationDetailsBtn','presentationFullscreenBtn']:[])];
+    const ids=['animationBar','prevMessageBtn','startBtn','nextMessageBtn','stopBtn','playbackSummary','playbackMode','speedSelect','timelineToggle',...(presentation?['loopAnimation','presentationMessage','presentationRoute','presentationDetailsBtn','presentationFullscreenBtn']:[])];
     return Promise.all(ids.map(id=>page.locator('#'+id).boundingBox()));
   }
   for(const presentation of [false,true]){
@@ -170,15 +263,14 @@ for(const width of [1280,980]) test(`playback and presentation layout stays fixe
     await page.getByRole('button',{name:'Start animation',exact:true}).click();await page.clock.runFor(2500);await stable();
     await page.getByRole('button',{name:'Pause animation',exact:true}).click();await stable();
     await page.getByRole('button',{name:'Stop animation',exact:true}).click();await stable();
-    await options(page);const popup=await page.locator('.playbackPanel').boundingBox();expect(popup.y).toBeGreaterThanOrEqual(0);expect(popup.x+popup.width).toBeLessThanOrEqual(width);
-    await page.getByRole('radio',{name:'Manual',exact:true}).check();await options(page,false);
+    await manual(page);
     await next(page).click();await page.clock.runFor(4000);await expect(phase(page)).toHaveText('Waiting for Next');await stable();
     await page.getByRole('button',{name:'Play next message',exact:true}).click();await page.clock.runFor(4000);await expect(phase(page)).toHaveText('Finished');await stable();
     await page.getByRole('button',{name:'Previous message',exact:true}).click();await expect(phase(page)).toHaveText('Ready');
     await next(page).click();await expect(page.locator('#playbackCounter')).toHaveText('Messages 1–2 of 3');
     await page.getByRole('button',{name:'Stop animation',exact:true}).click();
-    await options(page);await page.getByRole('radio',{name:'Auto',exact:true}).check();
-    await options(page,false);
+    await page.click('#playbackMode');
+    await stable();
   }
   await page.screenshot({path:testInfo.outputPath('stable-playback.png')});
 });

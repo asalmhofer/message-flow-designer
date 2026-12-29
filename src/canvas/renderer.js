@@ -52,23 +52,24 @@
       if(els.svg.style.cursor!==cursor)els.svg.style.cursor=cursor;
     }
 
-    function drawAnnotations(items,byId){
+    function drawAnnotations(items,byId,focus){
       const comments=items.filter(c=>c.shape==='umlComment' && byId.has(c.annotatedElementId));
       annotations(comments,(entry,c)=>{
         const target=byId.get(c.annotatedElementId);
-        const inputs=[...bounds(c),...bounds(target)];
+        const opacity=focus && Math.min(focus.component(c).opacity,focus.component(target).opacity);
+        const inputs=[...bounds(c),...bounds(target),opacity];
         if(same(entry.inputs,inputs))return;
         const center=b=>({x:b.x+b.width/2,y:b.y+b.height/2});
         const a=elements.boundary(c,center(target)).point,b=elements.boundary(target,center(c)).point;
         entry.node ||= svgEl('path',{class:'annotationLink',fill:'none',stroke:'#94a3b8','stroke-width':1.2,'stroke-dasharray':'5 4'});
-        attributes(entry.node,{d:`M${a.x},${a.y}L${b.x},${b.y}`});
+        attributes(entry.node,{d:`M${a.x},${a.y}L${b.x},${b.y}`,opacity});
         entry.inputs=inputs;
       });
     }
 
-    function drawComponents({items,byId,settings,ui,selectedFlow,animation,active,processing,
+    function drawComponents({items,byId,settings,ui,selectedFlow,animation,active,processing,focus,
       sizeAnchor,placing,connecting,pendingPort,preview}){
-      drawAnnotations(items,byId);
+      drawAnnotations(items,byId,focus);
       const selection=new Set(ui.selectedComponentIds),present=ui.presentationMode;
       const sources=new Set(active.map(f=>f.sourceComponentId)),targets=new Set(active.map(f=>f.targetComponentId));
       const ordered=items.slice().sort((a,b)=>Number(elements.attached(a.shape))-Number(elements.attached(b.shape)) || (a.zIndex||0)-(b.zIndex||0));
@@ -82,9 +83,17 @@
         const classes=classNames('componentGroup',c.shape==='package' && 'packageComponent',
           selected && 'selected',endpoint && 'flowEndpointSelected',sending && 'activeSource',
           receiving && 'activeTarget',receiving && processing && 'processing');
-        const interaction=[classes,present,c.name];
+        const effect=focus?.component(c);
+        const interaction=[classes,present,c.name,effect?.opacity,effect?.highlight];
         if(!same(entry.interaction,interaction)){
-          attributes(g,{class:classes,role:present?'img':'button',tabindex:present?null:0,'aria-label':'Component: '+c.name});
+          attributes(g,{class:classes,role:present?'img':'button',tabindex:present?null:0,'aria-label':'Component: '+c.name,
+            opacity:effect?.opacity,visibility:effect?.opacity===0?'hidden':null});
+          entry.ring?.remove();
+          entry.ring=null;
+          if(effect?.highlight){
+            entry.ring=svgEl('rect',{class:'focusOutline',...root.MessageFlowPresentationFocus.outline(c)});
+            g.prepend(entry.ring);
+          }
           entry.interaction=interaction;
         }
 
@@ -135,15 +144,16 @@
       });
     }
 
-    function drawConnections({flows,geometry,paths,active,completed,editing,selected}){
+    function drawConnections({flows,geometry,paths,active,completed,editing,selected,focus}){
       const visible=[];
       flows.forEach((flow,index)=>{
         if((!editing || !flow.hiddenInDrawingMode) && geometry.has(flow.id))visible.push({id:flow.id,flow,index});
       });
       connections(visible,(entry,{id,flow,index})=>{
-        const path=paths?.get(id) || geometry.get(id),playing=active.has(id),chosen=selected===id;
+        const effect=focus?.connection(id),trace=effect==='trace';
+        const path=paths?.get(id) || geometry.get(id),playing=focus?effect==='active':active.has(id),chosen=selected===id;
         const style=flow.style || {},done=completed.has(id);
-        const inputs=[index,path.d,playing,chosen,done,chosen && editing,style.color,style.thickness,style.lineStyle,style.opacity];
+        const inputs=[index,path.d,playing,chosen,done,chosen && editing,style.color,style.thickness,style.lineStyle,style.opacity,effect,focus?.opacity];
         if(same(entry.inputs,inputs))return;
         if(!entry.node){
           entry.node=svgEl('g');
@@ -153,7 +163,7 @@
           entry.line=svgEl('path',{id:'path-'+id,'data-id':id});
           entry.node.append(entry.marker,entry.line);
         }
-        const color=playing?'#f59e0b':(style.color || '#475569');
+        const color=trace?root.MessageFlowPresentationFocus.traceColor:playing?'#f59e0b':(style.color || '#475569');
         const opacity=style.lineStyle==='none'?0:(style.opacity ?? 1);
         const markerId='flow-arrow-'+index;
         attributes(entry.marker,{id:markerId});
@@ -170,12 +180,14 @@
           entry.outline=null;
         }
         attributes(entry.line,{
-          class:classNames('flowPath',chosen && 'selected',playing && 'active',done && 'completed'),
+          class:classNames('flowPath',chosen && 'selected',playing && 'active',done && 'completed',
+            trace && 'focusTrace',effect==='hidden' && 'focusHidden'),
           d:path.d,'stroke-dasharray':dashPattern(style.lineStyle,style.thickness ?? 1.7),
           'stroke-opacity':opacity,stroke:!playing && chosen?'#2563eb':color,
           'stroke-width':playing?4.2:(style.thickness || 2.2),'marker-end':'url(#'+markerId+')'
         });
         entry.line.style.stroke=color;
+        entry.line.style.opacity=effect==='inactive'?String(.15*focus.opacity):'';
         entry.line.style.strokeWidth=playing?'2.8':String(style.thickness || 1.7);
         entry.inputs=inputs;
       });

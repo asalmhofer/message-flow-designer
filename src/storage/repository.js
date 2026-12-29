@@ -37,7 +37,7 @@
       const raw=read(''),backup=read('.backup'),recovery=read('.recovery');
       let uses=0,unique=0,encoded=0;
       try{
-        const urls=JSON.parse(raw).messageFlows.map(flow=>flow.processingImageDataUrl).filter(Boolean);
+        const urls=root.MessageFlowDocuments.allSteps(JSON.parse(raw)).map(flow=>flow.processingImageDataUrl).filter(Boolean);
         uses=urls.length;
         unique=new Set(urls).size;
         encoded=urls.reduce((sum,url)=>sum+images.bytes(url),0);

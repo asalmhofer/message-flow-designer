@@ -57,10 +57,66 @@
       <label for="diagramPalette">Colour palette</label><select id="diagramPalette"><option value="blue">Slate blue</option><option value="teal">Sage &amp; teal</option><option value="violet">Soft violet</option></select><span class="themeNote">Theme changes can be undone.</span>
     </div></details>
     <div class="presentationSummary" id="presentationSummary" aria-live="polite" hidden>
+      <div id="presentationScenarioHeading" hidden></div>
       <div class="presentationEyebrow" hidden><span id="presentationCounter"></span><span id="presentationPhase"></span></div>
       <h1 id="presentationMessage"></h1><p id="presentationRoute"></p>
     </div>
     <div class="presentationActions">
+      <label id="presentationScenarioPicker" hidden>
+        <span data-icon="workflow"></span><span class="label">Scenario</span><span data-icon="down"></span>
+        <select id="presentationScenario" aria-label="Presentation scenario"></select>
+      </label>
+      <details class="menuGroup presentationMenu" id="focusOptions">
+        <summary id="openFocus" aria-controls="focusPanel"><span data-icon="focus"></span><span class="label">Focus</span><span id="focusSummary">Overview</span><span data-icon="down"></span></summary>
+        <div class="menuPanel presentationSettings" id="focusPanel">
+          <div class="focusModeCard">
+            <h3 id="focusHeading">Presentation focus</h3>
+            <div id="focusMode" role="radiogroup" aria-labelledby="focusHeading" aria-describedby="focusHint"></div>
+            <p id="focusHint" class="playbackHint"></p>
+          </div>
+          <div id="focusCamera" hidden>
+            <h3>Camera</h3>
+            <div class="focusPercent">
+              <label for="focusMaxZoom">Maximum zoom</label>
+              <span><input id="focusMaxZoomValue" type="number" aria-label="Maximum zoom in percent" min="10" max="320" step="1">%</span>
+              <input id="focusMaxZoom" type="range" min="10" max="320" step="1">
+            </div>
+            <fieldset id="focusFraming" class="focusChoices">
+              <legend>Framing</legend>
+              <label><input type="radio" name="framing" value="wide"><span>Wide</span></label>
+              <label><input type="radio" name="framing" value="balanced"><span>Balanced</span></label>
+              <label><input type="radio" name="framing" value="tight"><span>Tight</span></label>
+            </fieldset>
+            <fieldset id="focusMovement" class="focusChoices">
+              <legend>Camera movement</legend>
+              <label><input type="radio" name="movement" value="instant"><span>Instant</span></label>
+              <label><input type="radio" name="movement" value="quick"><span>Quick</span></label>
+              <label><input type="radio" name="movement" value="smooth"><span>Smooth</span></label>
+            </fieldset>
+            <p class="playbackHint" id="focusCameraHint"></p>
+          </div>
+          <div id="focusAppearance">
+            <h3>Appearance</h3>
+            <div class="focusPercent" id="focusBackgroundField">
+              <label for="focusBackground">Background visibility</label>
+              <span><input id="focusBackgroundValue" type="number" aria-label="Background visibility in percent" min="0" max="100" step="1">%</span>
+              <input id="focusBackground" type="range" min="0" max="100" step="1">
+            </div>
+            <label class="presentationDisplayOption"><input type="checkbox" id="focusInactive"><span id="focusInactiveLabel"></span></label>
+          </div>
+        </div>
+      </details>
+      <details class="menuGroup presentationMenu" id="displayOptions">
+        <summary aria-label="Display settings" title="Display settings" aria-controls="displayPanel"><span data-icon="settings"></span><span class="label">Display</span></summary>
+        <div class="menuPanel presentationSettings" id="displayPanel">
+          <h3>Presentation display</h3>
+          <label id="scenarioHeadingOption" class="presentationDisplayOption" hidden><input id="showScenarioNameInPresentation" type="checkbox"><span>Show scenario name</span></label>
+          <label class="presentationDisplayOption"><input id="showTokenMessageInPresentation" type="checkbox" checked><span>Message name beside token</span></label>
+          <label class="presentationDisplayOption"><input id="showProcessingActionInPresentation" type="checkbox" aria-describedby="processingPhaseHint"><span>Show processing phase</span></label>
+          <p id="processingPhaseHint" class="playbackHint">Skipping processing keeps any separate step delay.</p>
+          <p class="playbackHint" id="scenarioPlaybackHint" hidden></p>
+        </div>
+      </details>
       <button id="presentationDetailsBtn" type="button" aria-label="Show presentation details" aria-expanded="false" aria-controls="sidePanel"><span data-icon="panel"></span><span class="label">Details</span></button>
       <button id="presentationFullscreenBtn" type="button" aria-label="Enter full screen"><span data-icon="fullscreen"></span><span class="label">Full screen</span></button>
     </div>
@@ -139,9 +195,9 @@
       <div id="drawingHint" class="drawingHint editOnly" role="status" hidden></div>
       <div class="storageNotice" id="storageNotice" role="status" hidden><span id="storageNoticeText"></span><button id="recoveryBtn" type="button" hidden>Download recovery data</button><button id="retrySaveBtn" type="button">Retry save</button><span>Export JSON to keep a portable copy.</span></div>
       <div class="statusBar" id="statusBar"><span id="modeStatus">Select mode</span><span id="selectionStatus">No selection</span><span id="animStatus">Animation stopped</span></div>
-      <div class="playbackDock">
+      <div class="playbackDock transportDock">
       <div class="presentationZoom" role="toolbar" aria-label="Presentation view">
-        <button id="presentationFitBtn" type="button" aria-label="Fit diagram" aria-pressed="true" title="Fit diagram · keep fitted when the layout changes"><span data-icon="fit"></span>Fit</button>
+        <button id="presentationFitBtn" type="button" aria-label="Fit diagram" aria-pressed="true" title="Fit diagram · keep fitted when the layout changes"><span data-icon="fit"></span><span class="label">Fit</span></button>
         <button id="presentationZoomOutBtn" type="button" aria-label="Zoom out in presentation" data-icon="minus"></button>
         <output id="presentationZoomValue" aria-label="Presentation zoom">100%</output>
         <button id="presentationZoomInBtn" type="button" aria-label="Zoom in in presentation" data-icon="plus"></button>
@@ -152,32 +208,19 @@
         <button id="nextMessageBtn" aria-label="Next message" title="Next message (Right arrow)" data-icon="next"></button>
         <button id="stopBtn" class="iconOnlyAnim stopAnim" title="Stop animation" aria-label="Stop animation" data-icon="stop"></button>
         <span id="playbackSummary" class="playbackSummary" role="status"><span id="playbackCounter">No messages</span><span id="playbackPhase">Ready</span></span>
-        <details id="playbackOptions" class="menuGroup playbackOptions">
-          <summary aria-label="Playback settings" title="Playback settings"><span data-icon="settings"></span></summary>
-          <div class="menuPanel playbackPanel">
-            <span class="playbackSectionTitle">Playback</span>
-            <div id="modeSelect" class="playModeGroup" role="radiogroup" aria-label="Animation mode">
-              <label class="playModeOption" title="Manual: play one message at a time"><input type="radio" name="animationMode" value="step"><span>Manual</span></label>
-              <label class="playModeOption" title="Auto: continue through the flow"><input type="radio" name="animationMode" value="auto" checked><span>Auto</span></label>
-            </div>
-            <label class="speedControl"><span>Speed</span><input id="speedSelect" type="range" min="1" max="100" step="1" value="50" aria-label="Animation speed"><span id="speedDisplay" class="speedDisplay">50%</span></label>
-            <label class="loopControl"><input id="loopAnimation" type="checkbox" aria-label="Loop" checked> Loop in Auto mode</label>
-            <p class="playbackHint" id="playbackModeHint">Auto continues through the flow.</p>
-            <div class="menuDivider"></div><span class="playbackSectionTitle">Inspect phases · Manual mode</span>
-            <div class="phaseControls">
-              <button id="prevBtn" aria-label="Previous phase" title="Previous phase"><span data-icon="phasePrevious"></span>Previous phase</button>
-              <button id="nextBtn" aria-label="Next phase" title="Next phase">Next phase<span data-icon="phaseNext"></span></button>
-            </div>
-            <div class="menuDivider"></div><span class="playbackSectionTitle">Presentation display</span>
-            <label class="presentationDisplayOption"><input id="showTokenMessageInPresentation" type="checkbox" checked><span>Message name beside token</span></label>
-            <label class="presentationDisplayOption"><input id="showProcessingActionInPresentation" type="checkbox" aria-describedby="processingPhaseHint"><span>Show processing phase</span></label>
-            <p id="processingPhaseHint" class="playbackHint">When off, skip processing and its delay.</p>
-            <button id="inactiveConnectionsBtn" title="Show inactive connectors: yes" aria-label="Show inactive connectors" aria-pressed="true"><span data-icon="eye"></span><span class="label">Show inactive connectors: Yes</span></button>
-            <div class="menuDivider"></div><button id="exportPresentationBtn" type="button">Export media…</button>
+        <div id="compactPlayback" class="compactPlayback">
+          <div class="compactTimes"><span id="elapsedTime"></span><span id="totalTime"></span></div>
+          <div id="timeSeek" class="timeSeek" role="slider" aria-label="Animation position" tabindex="0" aria-valuemin="0">
+            <div class="timeRail"><span id="timeFill"></span><span id="miniMarkers"></span><span class="timeWindow"></span><i class="timeThumb"></i></div>
           </div>
-        </details>
+        </div>
+        <select id="speedSelect" aria-label="Playback speed" title="Playback speed · scales all phases without changing step timings"></select>
+        <button id="playbackMode" type="button" aria-label="Auto playback. Switch to Manual"><span data-icon="automatic"></span><span>Auto</span></button>
+        <button id="loopAnimation" type="button" aria-label="Loop playback" aria-pressed="false" data-icon="repeat" hidden></button>
+        <button id="timelineToggle" type="button" aria-expanded="false" aria-controls="liveTimeline" aria-label="Expand timeline" title="Expand timeline" data-icon="timeline"></button>
       </div>
       </div>
+      <section id="liveTimeline" class="liveTimeline" aria-label="Animation timeline" hidden></section>
       <div class="toast" id="toast"></div>
       <div class="contextMenu" id="contextMenu" role="menu">
         <div id="contextConnectionStyles" class="contextConnectionStyles" hidden>
@@ -211,11 +254,32 @@
         <div class="card presentationImageCard" id="presentationImageCard" style="display:none">
           <div class="storyDetails" id="presentationDetailsPanel" role="tabpanel" aria-labelledby="presentationDetailsTab"><span class="storyEyebrow" id="presentationStepLabel">Message details</span><div id="presentationDetails"></div><div id="presentationImagePreview"></div></div>
           <div id="presentationFlowPanel" role="tabpanel" aria-labelledby="presentationFlowTab" hidden>
-          <div class="timelineHead"><h3>Flow overview</h3><span>Select a message to start here</span></div>
+          <div class="timelineHead"><h3>Flow overview</h3><span>Select a message or play from its row.</span></div>
           <nav id="presentationTimeline" class="presentationTimeline" aria-label="Presentation messages"></nav>
           </div>
         </div>
         <div class="card flowStepsCard" id="flowPane" role="tabpanel" aria-labelledby="flowTab">
+          <div class="scenarioBar">
+            <div class="scenarioInfo">
+              <label for="scenarioSelect">Scenario</label>
+              <span id="scenarioStats"></span>
+              <span id="scenarioDuration" class="timingEstimate"></span>
+            </div>
+            <div class="scenarioRow">
+              <select id="scenarioSelect" aria-describedby="scenarioDescription scenarioStats"></select>
+              <button id="newScenario" type="button" aria-label="New scenario" title="New scenario" data-icon="plus"></button>
+              <div class="scenarioActions">
+                <button id="scenarioOptions" type="button" aria-label="Scenario options" title="Scenario options" aria-expanded="false" aria-controls="scenarioMenu" data-icon="more"></button>
+                <div id="scenarioMenu" hidden>
+                  <button type="button" data-scenario="edit"><span data-icon="pencil"></span>Rename or edit</button>
+                  <button type="button" data-scenario="timing"><span data-icon="clock"></span>Timing defaults</button>
+                  <button type="button" data-scenario="duplicate"><span data-icon="copy"></span>Duplicate scenario</button>
+                  <button type="button" data-scenario="delete" class="danger"><span data-icon="trash"></span>Delete scenario</button>
+                </div>
+              </div>
+            </div>
+            <div id="scenarioDescription" hidden></div>
+          </div>
           <div class="flowTools" id="flowTools" hidden>
             <div class="flowToolRow">
               <label class="flowSearch"><span data-icon="search"></span><input id="flowSearch" type="search" aria-label="Search flow steps" placeholder="Search messages…" title="Search messages, components and processing actions" autocomplete="off"></label>
@@ -258,6 +322,28 @@
   </div>
 </div>
 
+<dialog id="scenarioChecks" aria-labelledby="scenarioChecksTitle">
+  <header><h2 id="scenarioChecksTitle">Check scenarios</h2><p id="scenarioCheckSummary"></p></header>
+  <div id="scenarioCheckList"></div>
+  <footer><button type="button" id="closeScenarioChecks">Close</button></footer>
+</dialog>
+<dialog id="scenarioDialog" aria-labelledby="scenarioTitle" aria-describedby="scenarioHint">
+  <form id="scenarioForm">
+    <h2 id="scenarioTitle"></h2>
+    <p id="scenarioHint"></p>
+    <div id="scenarioTiming" hidden></div>
+    <div id="scenarioFields">
+      <label>Name<input id="scenarioName" autocomplete="off" type="text" aria-describedby="scenarioError"></label>
+      <p id="scenarioError" role="alert" hidden></p>
+      <label>Description <span>(optional)</span><textarea id="scenarioNotes" rows="3"></textarea></label>
+    </div>
+    <label id="scenarioDestination" hidden>Destination scenario<select id="scenarioTarget"></select></label>
+    <footer>
+      <button id="cancelScenario" type="button">Cancel</button>
+      <button id="confirmScenario" class="primary" type="submit"></button>
+    </footer>
+  </form>
+</dialog>
 <script src="src/model/elementCatalog.js"></script>
 <script src="src/model/formatting.js"></script>
 <script src="src/canvas/selectionMove.js"></script>
@@ -269,6 +355,7 @@
 <script src="src/canvas/connectionPlacement.js"></script>
 <script src="src/ui/connectedElements.js"></script>
 <script src="src/storage/diagramDocument.js"></script>
+<script src="src/model/scenarios.js"></script>
 <script src="src/storage/images.js"></script>
 <script src="src/storage/database.js"></script>
 <script src="src/storage/repository.js"></script>
@@ -288,11 +375,17 @@
 <script src="src/ui/flowReorder.js"></script>
 <script src="src/flow/panelSteps.js"></script>
 <script src="src/ui/flowPanel.js"></script>
+<script src="src/ui/scenarios.js"></script>
 <script src="src/ui/playbackProgress.js"></script>
 <script src="src/animation/motion.js"></script>
 <script src="src/animation/timeline.js"></script>
+<script src="src/animation/presentationFocus.js"></script>
+<script src="src/ui/presentationFocus.js"></script>
 <script src="src/animation/playback.js"></script>
+<script src="src/ui/playbackTimeline.js"></script>
 <script src="src/animation/transferLayout.js"></script>
+<script src="src/ui/timingBoundaries.js"></script>
+<script src="src/ui/stepTiming.js"></script>
 <script src="src/export/timeline.js"></script>
 <script src="src/export/renderer.js"></script>
 <script src="src/export/encoders.js"></script>

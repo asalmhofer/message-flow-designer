@@ -89,8 +89,6 @@ body:not(.presentation) #sideTitle{display:none}
   .toolbar{padding:8px 10px;gap:7px;height:64px;min-height:64px}
   .documentIdentity{width:220px}
   .animationBar{max-width:calc(100% - 28px);bottom:90px}
-  .animationBar .speedControl{gap:4px;font-size:11px;padding:4px}
-  .animationBar .speedControl input{width:65px}
 }
 @media(max-width:700px){
   .toolbar{gap:5px}

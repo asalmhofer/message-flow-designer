@@ -29,12 +29,22 @@ test('stacked token names avoid each other and the dots at both edges of the vie
   }
 });
 
-test('distance adjusts short and long transfers without changing ordinary paths',()=>{
-  assert.equal(transferDuration(1000,[80]),750);
+test('phase durations round to tenths, preserve zero and keep short phases active',()=>{
+  const {phaseDuration,durationForAnimationSpeed}=globalThis.MessageFlowMotion;
+  assert.deepEqual([0,1,49,100,149,150,650,1585,599999].map(phaseDuration),[0,100,100,100,100,200,700,1600,600000]);
+  for(let speed=1;speed<=100;speed++){
+    for(const length of [32,210,586,1024]){
+      assert.equal(transferDuration(durationForAnimationSpeed(speed),[length])%100,0);
+    }
+  }
+});
+
+test('distance adjusts short and long transfers before rounding to tenths',()=>{
+  assert.equal(transferDuration(1000,[80]),800);
   assert.equal(transferDuration(1000,[240]),1000);
   assert.equal(transferDuration(1000,[520]),1000);
-  assert.equal(transferDuration(1000,[650]),1250);
-  assert.equal(transferDuration(1000,[10000]),1350);
+  assert.equal(transferDuration(1000,[650]),1300);
+  assert.equal(transferDuration(1000,[10000]),1400);
 });
 
 test('simultaneous paths share the longest path timing regardless of ordering',()=>{
